@@ -1,0 +1,339 @@
+# Refunds
+
+A **refund** sends money back against a charge that was captured. It is the outbound sibling of a
+payment: requested, handed to the gateway, then succeeded or failed. Only a refund that succeeds produces
+a ledger transaction.
+
+A refund can go two ways:
+
+- **Back through the gateway** that took the money. The provider has to accept the instruction, and the
+  outcome arrives later.
+- **Onto the customer's stored balance.** No provider is involved, so the refund settles straight away
+  and the money becomes credit the customer can spend.
+
+Both routes go through the same aggregate, so both count towards the same cumulative cap. Every rule
+on this page also has a worked scenario in [`features/refunds.feature`](../../features/refunds.feature) (plain-English scenarios, written in Gherkin and run by the test suite with Behat).
+
+## Requesting a refund
+
+`Refund::request()` returns a `Result`. Going over the refundable amount is an expected
+outcome, so it comes back as a value rather than an exception.
+
+```php
+use Brick\Money\Money;
+use JoelButcher\Billing\Contracts\Ports\Gateway\RefundReason;
+use JoelButcher\Billing\Contracts\Refunds\ChargeRefundability;
+use JoelButcher\Billing\Contracts\Refunds\RefundedCharge;
+use JoelButcher\Billing\Contracts\Refunds\RefundId;
+use JoelButcher\Billing\Contracts\Refunds\RefundRejection;
+use JoelButcher\Billing\Contracts\Refunds\RefundRoute;
+use JoelButcher\Billing\Core\Refunds\Command\RequestRefund;
+use JoelButcher\Billing\Infra\Refunds\Refund;
+
+$result = Refund::request(new RequestRefund(
+    refundId: RefundId::fromString($ids->ulid()),
+    charge: RefundedCharge::of($paymentId, $chargeTransactionId, $chargeReference),
+    amount: Money::of('30.00', 'GBP'),
+    reason: RefundReason::CustomerRequest,
+    refundability: new ChargeRefundability(
+        capturedAmount: Money::of('100.00', 'GBP'),
+        alreadyRefundedTotal: Money::of('0.00', 'GBP'),
+    ),
+    route: RefundRoute::toGateway(),
+));
+
+$rejection = $result->match(
+    err: fn (RefundRejection $rejection) => $rejection,                  // ->reason, ->message
+    ok: fn (Refund $refund) => $refunds->persist($refund),   // null once persisted
+);
+
+// $rejection !== null: tell the caller; nothing was recorded
+```
+
+The aggregate shares its short name with the ledger transaction type
+`Contracts\Ledger\TransactionTypes\Refund`. Where one file needs both, alias the transaction type:
+`use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund as RefundTransaction;`.
+
+`RefundedCharge` links the refund to what it undoes: the payment, the ledger `TransactionId` of the
+charge, and the provider's charge reference (the same `ExternalRef` the capture carried). There is also
+a constructor that takes an optional gateway credit note as a fourth argument.
+
+`RefundReason` has six cases: `CustomerRequest`, `Duplicate`, `Fraudulent`, `OrderCancelled`,
+`Goodwill` and `Other`.
+
+### Refunding one line
+
+For a single-item return out of a basket, name the order line as the seventh argument:
+
+```php
+use JoelButcher\Billing\Contracts\Ordering\LineId;
+
+use function Superscript\Monads\Option\Some;
+
+new RequestRefund($refundId, $charge, $amount, $reason, $refundability, RefundRoute::toGateway(), Some(LineId::fromString('line-2')));
+```
+
+One refund carries one amount, so a return of two items is two refunds.
+
+## The cumulative cap, and what it does not guarantee
+
+`ChargeRefundability` holds two numbers that **you supply**: how much the charge captured, and how much
+has already been refunded against it. The refund is accepted only if it is positive, in the charge's
+currency, and no more than what is left. Otherwise you get `Err(RefundRejection)` with the reason
+`exceeds_refundable`.
+
+Count every refund that has not failed in `alreadyRefundedTotal`, including ones still waiting for the
+gateway. Money already promised back is not free to refund again.
+
+This check runs at request time against the figures you pass. It is **not** a reservation. Two requests
+racing against the same stale total will both be accepted, because each refund is its own stream and
+cannot see the others. The core does not close that race, so you must:
+
+- **serialise refund requests per charge**: read `alreadyRefundedTotal` inside the same lock or
+  transaction that records the new refund, or send every refund for one charge through a single queue
+  partition keyed on the charge.
+
+The cap also does not know about time. Card schemes stop accepting refunds after their own window, and
+only the gateway knows that window. A time-barred refund is submitted and comes back as a failure with
+the provider's own error code. The usual answer is to refund the same amount onto stored balance
+instead.
+
+## The gateway route
+
+```php
+use JoelButcher\Billing\Contracts\Ports\Gateway\GatewayError;
+use JoelButcher\Billing\Contracts\Ports\Gateway\SupportsRefunds;
+use JoelButcher\Billing\Core\Shared\Instants;
+
+$gateway = $registry->forCapability(SupportsRefunds::class, $provider);
+$result = $gateway->refund($chargeReference, Money::of('30.00', 'GBP'), RefundReason::CustomerRequest);
+
+$result->match(
+    err: fn (GatewayError $error) => $refund->fail($error, Instants::now($clock)),   // requested -> failed
+    ok: $refund->submitToGateway(...),                                                // requested -> submitted_to_gateway
+);
+```
+
+A `GatewayAck` means the provider took the instruction. It is not the money. When the provider's webhook
+reports the outcome, name the provider's refund reference it carries:
+
+```php
+use JoelButcher\Billing\Contracts\Ledger\TransactionId;
+
+$refund->succeedFromGateway($providerRef, TransactionId::fromString($ids->ulid()), $occurredAt);
+// or
+$refund->fail($gatewayError, $failedAt);                                  // submitted_to_gateway -> failed
+```
+
+The provider's messages can arrive out of order. If the call that submitted the refund timed out, no
+acknowledgement was recorded, and the success webhook arrives with the refund still `requested`.
+`succeedFromGateway()` then records the submission and the success together, under the reference the
+webhook names. If an acknowledgement was recorded, the webhook must name the same reference, or it is
+refused.
+
+A message that repeats a fact already recorded changes nothing: an acknowledgement of the reference
+the refund already holds, or a success reported again under that reference. A redelivered failure
+still throws, because `failed` is terminal. Claim the provider's event id through your
+`IdempotencyGuard` before acting, as described in
+[Translating webhooks](../integration.md#translating-webhooks).
+
+| From | Gateway route | Balance route |
+|---|---|---|
+| `requested` | `submitted_to_gateway`, `failed` | `succeeded` |
+| `submitted_to_gateway` | `succeeded`, `failed` | (not reachable) |
+| `succeeded`, `failed` | terminal | terminal |
+
+A provider's success webhook settles a gateway refund from `requested` too: `succeedFromGateway()`
+records `submitted_to_gateway` on the way, under the reference the webhook names, so the table's path
+still holds.
+
+## Recording what the provider reports
+
+Each refund outcome a provider reports has a command under `JoelButcher\Billing\Core\Refunds\Command`,
+so a provider's `GatewayEventTranslator` can return core commands rather than calling the aggregate
+itself. Every command names its refund first, then takes the arguments of the aggregate method it
+stands for, in the same order and under the same names. Your command handler retrieves the refund,
+makes the call and persists it.
+
+| Command | Arguments after `RefundId $refundId` | Handle with |
+|---|---|---|
+| `SubmitRefund` | `GatewayAck $ack` | `submitToGateway()` |
+| `SucceedRefundFromGateway` | `ExternalRef $providerRef`, `TransactionId $transactionId`, `Instant $occurredAt` | `succeedFromGateway()` |
+| `SucceedRefund` | `TransactionId $transactionId`, `Instant $occurredAt` | `succeed()` |
+| `FailRefund` | `GatewayError $error`, `Instant $failedAt` | `fail()` |
+
+The commands do not check the lifecycle. A step the refund's state does not allow is refused by the
+aggregate when you handle it, as in the table under [The gateway route](#the-gateway-route).
+A provider's success webhook returns `SucceedRefundFromGateway`. `SucceedRefund` is for a refund your own
+code settles: on the balance route no provider reports anything, so your own code credits the balance
+and then calls `succeed()`.
+
+The commands carry no gateway event id either. A repeated acknowledgement or success under the
+recorded reference changes nothing, but a redelivered failure is refused rather than ignored. Claim the provider's event id through
+your `IdempotencyGuard` before returning any of them, as described in
+[Translating webhooks](../integration.md#translating-webhooks).
+
+## The balance route
+
+```php
+$result = Refund::request(new RequestRefund(
+    $refundId,
+    $charge,
+    Money::of('12.00', 'GBP'),
+    RefundReason::CustomerRequest,
+    $refundability,
+    RefundRoute::toCustomerBalance($customerBalanceId),
+));
+```
+
+Nothing instructs a provider, so there is no ack and no decline. `submitToGateway()` and `fail()` are
+both refused on this route.
+
+**You settle it.** React to `billing.refund.requested` with the balance destination by crediting the balance the
+route names, then mark the refund succeeded:
+
+```php
+use JoelButcher\Billing\Contracts\CustomerBalance\CreditOrigin;
+
+$balance->credit(Money::of('12.00', 'GBP'), CreditOrigin::refundToBalance($refundId));
+$balances->persist($balance);
+
+$refund->succeed(TransactionId::fromString($ids->ulid()), $occurredAt);   // requested -> succeeded
+$refunds->persist($refund);
+```
+
+`CreditOrigin::refundToBalance()` is the only way to record a `refund_to_balance` credit, and it has to
+name a refund. Crediting the same refund a second time records nothing, so a redelivered
+`billing.refund.requested` cannot credit the customer twice. The balance cannot check that the refund exists or covers the amount, so drive this
+credit from the refund's own event rather than from arbitrary input. `RefundProcess` arms a window on
+every refund, so a balance refund you forget to settle raises `RefundOutcomeOverdue`.
+
+See the [Customer balance guide](customer-balance.md) for how stored credit is then spent.
+
+## Posting to the ledger
+
+Once a refund has succeeded, `producedTransaction()` returns the one transaction it contributes. Before
+that it returns `None`.
+
+```php
+use JoelButcher\Billing\Contracts\Ledger\Transaction;
+use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
+use JoelButcher\Billing\Core\Ledger\PostingPolicies;
+
+$refund->producedTransaction()->inspect(function (Transaction $transaction) use ($ledger): void {
+    $entry = PostingPolicies::default()->post($transaction, new DefaultChartOfAccounts());
+    $ledger->recordTransaction($transaction, $entry);
+});
+```
+
+| Route | Transaction type | Default posting |
+|---|---|---|
+| Gateway | `refund` | Dr `refunds`, Cr `gateway_clearing:{provider}` |
+| Customer balance | `refund_to_balance` | Dr `refunds`, Cr `customer_balance:internal` |
+
+The transaction is linked to the original charge's reference and provenanced to the refund.
+`RefundTransactionFactory::forSucceededRefund()` builds the same fact if you need it outside the
+aggregate.
+
+### Refunding a taxed supply
+
+When the refund gives back part of a taxed sale, state the tax inside it. Pass three things on
+`RequestRefund`:
+
+- **`line`**: the order line the refund reverses.
+- **`taxes`**: a `list<TaxTotal>`, one entry per code, inside the amount.
+- **`position`**: the line's `CreditableLine`, the same position a credit note is built from.
+
+```php
+new RequestRefund(
+    $refundId, $charge, Money::of('12.00', 'GBP'), RefundReason::CustomerRequest,
+    $refundability, RefundRoute::toGateway(),
+    line: Some($lineId),
+    taxes: [new TaxTotal('VAT', Money::of('2.00', 'GBP'))],
+    position: Some($creditableLine),
+);
+```
+
+The tax is yours to work out, by the rules that applied to the original sale. `CreditableLine::taxFor()`
+gives the share at the line's original rate if you want a starting figure. The refund's net is its amount
+less its tax, and the refund must fit the position by the rules a credit note must. Otherwise `request()`
+answers `Err` with `RefundRejectionReason::TaxExceedsRelievable`, and a message naming the rule. It refuses:
+
+- tax stated with no position;
+- a net that is not positive, or more than the line has left;
+- a code the line never bore, or a code named twice;
+- tax in another currency, below zero, or more than its bucket has left;
+- a refund that clears the line's net but leaves tax in any bucket.
+
+The tax is stored on `billing.refund.requested`. When the refund succeeds, on either route, its
+transaction carries the tax, and the default posting relieves it:
+
+```
+Dr refunds                 10.00   the net
+Dr tax_liability:VAT        2.00   the tax stated
+  Cr gateway_clearing:acme 12.00   (customer_balance:internal on the balance route)
+```
+
+A refund that states no tax posts its gross whole against `refunds`, which is right for an untaxed sale.
+
+The position is a fact you read and pass in, checked when the refund is requested, like
+`ChargeRefundability`. The order records only its own credit notes, so build the position yourself:
+add every earlier refund of the line that has not failed, its net and each code's tax, to the line's
+credited net and its buckets' credited tax. Leave them out and two refunds of one line, days apart,
+can each relieve the same tax. A refund and a credit note built from one stale read can also each
+pass, so read the position under the same lock or transaction that records the refund.
+
+## What happens to the order
+
+`RefundProcess` follows refunds against each payment that funds an order:
+
+1. On `billing.refund.requested` it starts watching the refund and arms a window (`gatewayWindow`).
+2. On `billing.refund.failed` it stands the window down. No money left, so nothing is reversed.
+3. On `billing.refund.succeeded` it asks for the amount this payment still has allocated to the order, and
+   commands a `ReverseAllocation` for the refunded amount, capped at that figure. **Nothing is reversed
+   in Allocation until the refund has actually succeeded.**
+4. When Allocation confirms the reversal, it raises `RefundSettled` with the requested and reversed
+   amounts.
+5. If the window passes with no answer, it raises `RefundOutcomeOverdue`. It concludes nothing about
+   the money, because only the gateway knows whether it left.
+
+The reversal is a *caused* command. Your effect applier must apply it inside
+`CausationContext::within()` so the resulting `billing.allocation.reversed` carries the `causation_id` the saga
+is waiting for. Without that, the saga never recognises the reversal and stalls. See
+[Process managers](process-managers.md).
+
+Moving the order into a refunded state is your handler's job. When `RefundSettled` arrives, update your
+running refunded total and call `markPartiallyRefunded(Money)` or `markRefunded(Money)` on the order with
+the cumulative amount. Note that `partially_refunded` can only move on to `refunded`. See
+[Ordering](ordering.md) for the exact rules.
+
+## Events
+
+| Event | Recorded when |
+|---|---|
+| `billing.refund.requested` | A refund passed the cap and was opened |
+| `billing.refund.submitted_to_gateway` | The provider acknowledged the instruction |
+| `billing.refund.succeeded` | The money went back (or onto stored balance) |
+| `billing.refund.failed` | The provider declined it |
+
+See [Event names](../reference/event-names.md) for the full catalogue.
+
+## What it refuses
+
+| Refusal | How it surfaces | Why |
+|---|---|---|
+| An amount that is zero, negative, in another currency, or over what is left | `Err(RefundRejection)` with reason `exceeds_refundable` | The cumulative cap |
+| A `ChargeRefundability` whose already-refunded total exceeds the capture, is negative, or is in another currency | `InvalidArgumentException` on construction | The figures you supplied cannot describe a real charge |
+| `submitToGateway()` or `fail()` on a balance refund | `DomainException` | No provider was instructed |
+| `succeed()` on a gateway refund still in `requested` | `DomainException` | The provider has to take the instruction first; a webhook uses `succeedFromGateway()` |
+| `succeedFromGateway()` naming a different reference from the one recorded | `DomainException` | The report is about another refund at the provider |
+| `succeedFromGateway()` on a balance refund | `DomainException` | No provider was instructed |
+| Any other step after `succeeded` or `failed` | `DomainException` | Both are terminal; a repeat of a recorded acknowledgement or success changes nothing |
+
+Assert the `DomainException` cases with `AggregateScenario::thenFailsWith()`. See [Testing](../testing.md).
+
+## Next
+
+- [`examples/07-refund.php`](../../examples/07-refund.php): a refund from request to ledger entry and
+  allocation reversal.
+- [Payments](payments.md) and [Allocation](allocation.md).

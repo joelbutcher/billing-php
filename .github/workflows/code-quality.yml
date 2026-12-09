@@ -1,0 +1,181 @@
+name: Code Quality
+
+# Every gate in `composer before-stopping` except test:mutation, which lives in
+# core-ci.yml. Each check is its own job so a failure names itself at a glance in
+# the Actions UI.
+#
+# Nothing here needs a framework: src/, tests/ and features/ contain no Illuminate
+# or Testbench reference, which is what let the Laravel matrix workflow be removed
+# without losing coverage. The unit suite runs on both supported interpreters
+# because it is the one gate whose result can differ between them; the static and
+# acceptance checks are version-independent, so one interpreter is enough.
+
+# A branch with an open PR runs once, from pull_request. push runs only on
+# main, so the merged result is checked too. Run a branch with no PR by hand.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: Format (mago fmt --check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer/files
+          key: composer-quality-${{ runner.os }}-${{ hashFiles('**/composer.json') }}
+          restore-keys: composer-quality-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Check formatting
+        run: composer format:check
+
+  lint:
+    name: Lint (mago lint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer/files
+          key: composer-quality-${{ runner.os }}-${{ hashFiles('**/composer.json') }}
+          restore-keys: composer-quality-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Lint
+        run: composer lint
+
+  types:
+    name: Static analysis (phpstan level max)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer/files
+          key: composer-quality-${{ runner.os }}-${{ hashFiles('**/composer.json') }}
+          restore-keys: composer-quality-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Analyse types
+        run: composer test:types
+
+  guard:
+    name: Architecture guard (mago perimeter)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer/files
+          key: composer-quality-${{ runner.os }}-${{ hashFiles('**/composer.json') }}
+          restore-keys: composer-quality-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Guard the layering perimeter
+        run: composer test:guard
+
+  tests:
+    name: Unit + Contract (100% coverage gate)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: pcov
+          tools: composer:v2
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer/files
+          key: composer-quality-${{ runner.os }}-php${{ matrix.php }}-${{ hashFiles('**/composer.json') }}
+          restore-keys: composer-quality-${{ runner.os }}-php${{ matrix.php }}-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Unit + Contract tests
+        run: composer test:unit
+
+  features:
+    name: Acceptance features (behat --strict)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer/files
+          key: composer-quality-${{ runner.os }}-${{ hashFiles('**/composer.json') }}
+          restore-keys: composer-quality-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Acceptance features
+        run: composer test:features

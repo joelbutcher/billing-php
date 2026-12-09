@@ -1,0 +1,119 @@
+name: Core CI
+
+# Proves the package stands on its own with no framework present. Every
+# Laravel dev dependency is removed via `composer remove --dev` (which keeps
+# the autoload-dev mapping, unlike --no-dev), then static analysis and the
+# framework-free suites run on PHP 8.4 and 8.5.
+#
+# phpstan.core.neon is given explicit paths (every src namespace, the runnable
+# examples and their tests), and phpunit.core.xml.dist is scoped to
+# tests/Contract, tests/Unit and tests/Examples. If either ever grows a
+# framework path, this job stops proving the thing it exists to prove.
+
+# A branch with an open PR runs once, from pull_request. push runs only on
+# main, so the merged result is checked too. Run a branch with no PR by hand.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core (PHP ${{ matrix.php }}, no framework)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer/files
+          key: composer-core-${{ runner.os }}-php${{ matrix.php }}-${{ hashFiles('**/composer.json') }}
+          restore-keys: composer-core-${{ runner.os }}-php${{ matrix.php }}-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Strip every framework dependency
+        run: >-
+          composer remove --dev --no-interaction
+          illuminate/contracts
+          illuminate/database
+          illuminate/support
+          orchestra/testbench
+          larastan/larastan
+          phiki/phiki
+          laravel/pail
+          eventsauce/message-repository-for-illuminate
+
+      - name: Prove no framework package remains
+        run: |
+          if composer show | grep -E '^(illuminate/|laravel/framework )'; then
+            echo 'A framework package leaked into the Core-only install.'
+            exit 1
+          fi
+
+      - name: Static analysis (src, examples, tests)
+        run: >-
+          XDEBUG_MODE=off vendor/bin/phpstan analyse
+          -c phpstan.core.neon
+          src/Contracts src/Core src/Infra src/Testing examples tests/Contract tests/Unit tests/Examples
+          --memory-limit=512M
+
+      - name: Unit, Contract and Examples tests
+        run: vendor/bin/phpunit -c phpunit.core.xml.dist
+
+  mutation:
+    name: Mutation (PHP 8.5, 100% MSI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: pcov
+          tools: composer:v2
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer/files
+          key: composer-core-${{ runner.os }}-php8.5-${{ hashFiles('**/composer.json') }}
+          restore-keys: composer-core-${{ runner.os }}-php8.5-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Strip every framework dependency
+        run: >-
+          composer remove --dev --no-interaction
+          illuminate/contracts
+          illuminate/database
+          illuminate/support
+          orchestra/testbench
+          larastan/larastan
+          phiki/phiki
+          laravel/pail
+          eventsauce/message-repository-for-illuminate
+
+      - name: Mutation testing (Contracts + Core)
+        run: composer test:mutation

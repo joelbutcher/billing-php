@@ -1,0 +1,233 @@
+<?php
+
+declare(strict_types=1);
+
+namespace JoelButcher\Billing\Infra\Financing;
+
+use Brick\DateTime\Instant;
+use Brick\Money\Money;
+use EventSauce\EventSourcing\AggregateRootBehaviour;
+use JoelButcher\Billing\Contracts\Financing\LenderAdvanceAggregateRoot;
+use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
+use JoelButcher\Billing\Contracts\Ledger\Transaction;
+use JoelButcher\Billing\Contracts\Ledger\TransactionId;
+use JoelButcher\Billing\Contracts\Ordering\OrderId;
+use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Billing\Core\Financing\Command\FundLenderAdvance;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceClawbackRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionClawbackRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceFunded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceRefundedToLender;
+use JoelButcher\Billing\Core\Financing\LenderAdvancePolicy;
+use JoelButcher\Billing\Core\Financing\LenderAdvanceTransactionFactory;
+use Psl\Collection\Vector;
+use Psl\Collection\VectorInterface;
+
+/**
+ * The EventSauce aggregate root behind {@see LenderAdvanceAggregateRoot}.
+ *
+ * Every command checks its money against {@see LenderAdvancePolicy} before it records, so
+ * a refused command leaves the stream untouched. The ledger {@see Transaction} facts an
+ * advance produces are rebuilt from its events and exposed through
+ * {@see self::producedTransactions()}.
+ */
+final class LenderAdvance implements LenderAdvanceAggregateRoot
+{
+    /** @use AggregateRootBehaviour<LenderAdvanceId> */
+    use AggregateRootBehaviour;
+
+    private Provider $lender;
+
+    private Money $amount;
+
+    /** @var VectorInterface<OrderId> */
+    private VectorInterface $orderIds;
+
+    private Money $commission;
+
+    private Money $commissionClawedBack;
+
+    private Money $returned;
+
+    /** @var list<Transaction> */
+    private array $transactions = [];
+
+    /**
+     * Open an advance from the lender's payment. The policy runs before `new self(...)`, so a
+     * refused advance leaves no instance and no buffered event behind it.
+     */
+    public static function fund(FundLenderAdvance $command): self
+    {
+        LenderAdvancePolicy::assertFundable($command->lender, $command->orderIds, $command->amount, $command->advance);
+
+        $advance = new self($command->advanceId);
+        $advance->recordThat(
+            new LenderAdvanceFunded(
+                $command->lender,
+                $command->orderIds,
+                $command->amount,
+                $command->advance,
+                $command->transactionId,
+                $command->fundedAt,
+            ),
+        );
+
+        return $advance;
+    }
+
+    public function recordCommission(
+        TransactionId $transactionId,
+        Money $amount,
+        ExternalRef $commission,
+        Instant $recordedAt,
+    ): void {
+        LenderAdvancePolicy::assertCommission($this->lender, $this->amount, $amount, $commission);
+
+        $this->recordThat(new LenderAdvanceCommissionRecorded($transactionId, $amount, $commission, $recordedAt));
+    }
+
+    public function recordCommissionClawback(
+        TransactionId $transactionId,
+        Money $amount,
+        ExternalRef $clawback,
+        Instant $recordedAt,
+    ): void {
+        LenderAdvancePolicy::assertCommissionClawback(
+            $this->lender,
+            $this->amount,
+            $this->commission,
+            $this->commissionClawedBack,
+            $amount,
+            $clawback,
+        );
+
+        $this->recordThat(new LenderAdvanceCommissionClawbackRecorded($transactionId, $amount, $clawback, $recordedAt));
+    }
+
+    public function recordClawback(
+        TransactionId $transactionId,
+        Money $amount,
+        ExternalRef $clawback,
+        Instant $recordedAt,
+    ): void {
+        LenderAdvancePolicy::assertReturn(
+            $this->lender,
+            $this->amount,
+            $this->returned,
+            $amount,
+            $clawback,
+            'clawback',
+        );
+
+        $this->recordThat(
+            new LenderAdvanceClawbackRecorded($transactionId, $amount, $clawback, $this->orderIds, $recordedAt),
+        );
+    }
+
+    public function refundToLender(
+        TransactionId $transactionId,
+        Money $gross,
+        array $taxes,
+        ExternalRef $refund,
+        Instant $refundedAt,
+    ): void {
+        LenderAdvancePolicy::assertReturn(
+            $this->lender,
+            $this->amount,
+            $this->returned,
+            $gross,
+            $refund,
+            'refund to the lender',
+        );
+
+        // The transaction validates the breakdown against the gross. Built here, before
+        // anything is recorded, so a breakdown it refuses can never reach history.
+        LenderAdvanceTransactionFactory::forRefundToLender(
+            $this->aggregateRootId(),
+            $refund,
+            $gross,
+            $taxes,
+            $transactionId,
+            $refundedAt,
+        );
+
+        $this->recordThat(
+            new LenderAdvanceRefundedToLender($transactionId, $gross, $taxes, $refund, $this->orderIds, $refundedAt),
+        );
+    }
+
+    public function producedTransactions(): VectorInterface
+    {
+        return new Vector($this->transactions);
+    }
+
+    protected function applyLenderAdvanceFunded(LenderAdvanceFunded $event): void
+    {
+        $zero = Money::zero($event->amount->getCurrency());
+
+        $this->lender = $event->lender;
+        $this->amount = $event->amount;
+        $this->orderIds = $event->orderIds;
+        $this->commission = $zero;
+        $this->commissionClawedBack = $zero;
+        $this->returned = $zero;
+        $this->transactions[] = LenderAdvanceTransactionFactory::forAdvance(
+            $this->aggregateRootId(),
+            $event->advanceRef,
+            $event->amount,
+            $event->transactionId,
+            $event->fundedAt,
+        );
+    }
+
+    protected function applyLenderAdvanceCommissionRecorded(LenderAdvanceCommissionRecorded $event): void
+    {
+        $this->commission = $this->commission->plus($event->amount);
+        $this->transactions[] = LenderAdvanceTransactionFactory::forCommission(
+            $this->aggregateRootId(),
+            $event->commissionRef,
+            $event->amount,
+            $event->transactionId,
+            $event->recordedAt,
+        );
+    }
+
+    protected function applyLenderAdvanceCommissionClawbackRecorded(LenderAdvanceCommissionClawbackRecorded $event): void
+    {
+        $this->commissionClawedBack = $this->commissionClawedBack->plus($event->amount);
+        $this->transactions[] = LenderAdvanceTransactionFactory::forCommissionClawback(
+            $this->aggregateRootId(),
+            $event->clawbackRef,
+            $event->amount,
+            $event->transactionId,
+            $event->recordedAt,
+        );
+    }
+
+    protected function applyLenderAdvanceClawbackRecorded(LenderAdvanceClawbackRecorded $event): void
+    {
+        $this->returned = $this->returned->plus($event->amount);
+        $this->transactions[] = LenderAdvanceTransactionFactory::forClawback(
+            $this->aggregateRootId(),
+            $event->clawbackRef,
+            $event->amount,
+            $event->transactionId,
+            $event->recordedAt,
+        );
+    }
+
+    protected function applyLenderAdvanceRefundedToLender(LenderAdvanceRefundedToLender $event): void
+    {
+        $this->returned = $this->returned->plus($event->gross);
+        $this->transactions[] = LenderAdvanceTransactionFactory::forRefundToLender(
+            $this->aggregateRootId(),
+            $event->refundRef,
+            $event->gross,
+            $event->taxes,
+            $event->transactionId,
+            $event->refundedAt,
+        );
+    }
+}

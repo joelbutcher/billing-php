@@ -1,0 +1,33 @@
+# Composer Related
+auth.json
+/vendor
+composer.lock
+
+# Logs
+npm-debug.log
+yarn-error.log
+
+# Caches
+.phpunit.cache
+.phpunit.result.cache
+/build
+
+# Editors
+/.idea
+/.fleet
+/.vscode
+/.claude
+
+# Code sniffer
+.php_cs
+.php_cs.cache
+.php-cs-fixer.cache
+
+# Misc
+.DS_Store
+.playwright-mcp/
+phpunit.xml
+phpstan.neon
+psalm.xml
+testbench.yaml
+/coverage

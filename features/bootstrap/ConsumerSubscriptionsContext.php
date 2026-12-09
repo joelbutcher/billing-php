@@ -1,0 +1,818 @@
+<?php
+
+declare(strict_types=1);
+
+use Behat\Behat\Context\Context;
+use Behat\Gherkin\Node\TableNode;
+use Behat\Step\Given;
+use Behat\Step\Then;
+use Behat\Step\When;
+use Brick\DateTime\Instant;
+use Brick\DateTime\LocalDate;
+use Brick\DateTime\LocalTime;
+use Brick\DateTime\TimeZone;
+use Brick\Money\Currency;
+use Brick\Money\Money;
+use EventSauce\EventSourcing\EventSourcedAggregateRootRepository;
+use EventSauce\EventSourcing\InMemoryMessageRepository;
+use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
+use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
+use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
+use JoelButcher\Billing\Contracts\Ledger\JournalSource;
+use JoelButcher\Billing\Contracts\Ledger\LedgerId;
+use JoelButcher\Billing\Contracts\Ledger\PlacementPolicy;
+use JoelButcher\Billing\Contracts\Ledger\Provenance;
+use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
+use JoelButcher\Billing\Contracts\Ledger\Transaction;
+use JoelButcher\Billing\Contracts\Ledger\TransactionId;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
+use JoelButcher\Billing\Contracts\Ordering\CreditableLine;
+use JoelButcher\Billing\Contracts\Ordering\CreditableTax;
+use JoelButcher\Billing\Contracts\Ordering\CreditedLine;
+use JoelButcher\Billing\Contracts\Ordering\LineId;
+use JoelButcher\Billing\Contracts\Ordering\OrderId;
+use JoelButcher\Billing\Contracts\Ordering\OrderLine;
+use JoelButcher\Billing\Contracts\Ordering\OrderOrigin;
+use JoelButcher\Billing\Contracts\Ordering\TaxLine;
+use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
+use JoelButcher\Billing\Contracts\Ordering\TaxTreatment;
+use JoelButcher\Billing\Contracts\Payments\PaymentId;
+use JoelButcher\Billing\Contracts\Ports\Gateway\RefundReason;
+use JoelButcher\Billing\Contracts\Refunds\ChargeRefundability;
+use JoelButcher\Billing\Contracts\Refunds\RefundedCharge;
+use JoelButcher\Billing\Contracts\Refunds\RefundId;
+use JoelButcher\Billing\Contracts\Refunds\RefundRoute;
+use JoelButcher\Billing\Contracts\Shared\CustomerId;
+use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Billing\Core\CustomerBalance\CreditNoteTransactionFactory;
+use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
+use JoelButcher\Billing\Core\Ledger\DefaultPlacementPolicy;
+use JoelButcher\Billing\Core\Ledger\DefaultPostingPolicy;
+use JoelButcher\Billing\Core\Ledger\Events\JournalEntryPosted;
+use JoelButcher\Billing\Core\Ordering\Command\DraftOrder;
+use JoelButcher\Billing\Core\Ordering\Event\OrderCreditLineAdded;
+use JoelButcher\Billing\Core\Ordering\Event\OrderNettedToCredit;
+use JoelButcher\Billing\Core\Ordering\Event\OrderPlaced;
+use JoelButcher\Billing\Core\Refunds\Command\RequestRefund;
+use JoelButcher\Billing\Infra\Ledger\Ledger;
+use JoelButcher\Billing\Infra\Ordering\Order;
+use JoelButcher\Billing\Infra\Refunds\Refund;
+use JoelButcher\Billing\Infra\Shared\BillingClassNames;
+use Psl\Str;
+use Psl\Vec;
+use Superscript\Monads\Option\None;
+
+use function Superscript\Monads\Option\Some;
+
+/**
+ * Acceptance steps for consumer subscriptions: a monthly box and an annual
+ * membership, taxed inclusively or exclusively, credited, refunded and switched
+ * mid-term.
+ *
+ * Every movement goes through production code: the real Ordering aggregate prices
+ * each invoice and derives each credit's tax, the real placement and posting
+ * policies build each entry, the real Refund aggregate produces each gateway refund fact
+ * with the tax the step states, the real credit-note factory turns a netted credit into its fact, and the real
+ * ledger stream records them. Assertions read the persisted ledger stream.
+ *
+ * The one thing held here is what a consumer's own projection would hold: each
+ * invoice line's credit position, read back from the credit lines the core recorded.
+ */
+final class ConsumerSubscriptionsContext implements Context
+{
+    private const string GBP = 'GBP';
+
+    private ?InMemoryMessageRepository $ledgerMessages = null;
+
+    /** @var EventSourcedAggregateRootRepository<Ledger>|null */
+    private ?EventSourcedAggregateRootRepository $ledgers = null;
+
+    private ?ChartOfAccounts $chart = null;
+
+    private ?PlacementPolicy $placement = null;
+
+    private int $sequence = 0;
+
+    /**
+     * The consumer's projection of each invoice: its placed totals and, per line,
+     * the charged and credited position.
+     *
+     * @var array<string, array{
+     *     order: OrderId,
+     *     placedAt: Instant,
+     *     placed: OrderPlaced,
+     *     gross: Money,
+     *     lines: array<string, array{id: LineId, net: Money, taxes: array<string, Money>, creditedNet: Money, creditedTaxes: array<string, Money>}>
+     * }>
+     */
+    private array $invoices = [];
+
+    /** @var array<string, array<string, CreditableLine>> */
+    private array $readings = [];
+
+    private ?OrderLine $lastCredit = null;
+
+    private ?DomainException $refusal = null;
+
+    #[Given('the merchant books subscriptions on the default chart')]
+    public function theMerchantBooksOnTheDefaultChart(): void
+    {
+        $this->open(new DefaultPlacementPolicy());
+    }
+
+    #[Given('the subscriber pays :gross GBP for :name on :date, including :tax GBP of :code')]
+    public function theSubscriberPaysInclusive(
+        string $gross,
+        string $name,
+        string $date,
+        string $tax,
+        string $code,
+    ): void {
+        $this->invoiceAndCharge($name, $date, [[
+            'line-1',
+            new OrderLine(
+                self::lineId($name, 'line-1'),
+                new None(),
+                $name,
+                1,
+                self::gbp($gross),
+                [],
+                [new TaxLine(self::code($code), $code, TaxTreatment::Inclusive, self::gbp($tax))],
+                self::gbp($gross),
+            ),
+        ]]);
+    }
+
+    #[Given('the subscriber pays for :name on :date: :net GBP plus :tax GBP of :code')]
+    public function theSubscriberPaysExclusive(string $name, string $date, string $net, string $tax, string $code): void
+    {
+        $this->invoiceAndCharge($name, $date, [[
+            'line-1',
+            self::exclusiveLine(self::lineId($name, 'line-1'), $name, $net, $tax, $code),
+        ]]);
+    }
+
+    #[Given('the subscriber pays for :name on :date with these lines of :code:')]
+    public function theSubscriberPaysForSeveralLines(string $name, string $date, string $code, TableNode $table): void
+    {
+        $lines = [];
+
+        foreach ($table->getHash() as $row) {
+            $key = $row['line'] ?? '';
+
+            if ($key === '') {
+                throw new RuntimeException('Every line needs a name.');
+            }
+
+            $lines[] = [
+                $key,
+                self::exclusiveLine(self::lineId($name, $key), $key, $row['net'] ?? '', $row['tax'] ?? '', $code),
+            ];
+        }
+
+        $this->invoiceAndCharge($name, $date, $lines);
+    }
+
+    #[Given('the merchant reads the credit position of :name')]
+    public function theMerchantReadsTheCreditPosition(string $name): void
+    {
+        $this->readings[$name] = [];
+
+        foreach (\array_keys($this->invoice($name)['lines']) as $key) {
+            $this->readings[$name][$key] = $this->position($name, $key);
+        }
+    }
+
+    #[When('a credit note credits :net GBP net of :name on :date')]
+    public function aCreditNoteCreditsNet(string $net, string $name, string $date): void
+    {
+        $this->creditNote($name, $date, [['line-1', self::gbp($net), $this->position($name, 'line-1')]]);
+    }
+
+    #[When('a credit note credits :net GBP net of :name on :date from the position read earlier')]
+    public function aCreditNoteCreditsFromAStalePosition(string $net, string $name, string $date): void
+    {
+        $position = $this->readings[$name]['line-1'] ?? throw new RuntimeException("Nothing was read for {$name}.");
+        $this->refusal = null;
+
+        try {
+            $this->creditNote($name, $date, [['line-1', self::gbp($net), $position]]);
+        } catch (DomainException $refusal) {
+            $this->refusal = $refusal;
+        }
+    }
+
+    /**
+     * The consumer states the credit's gross and the tax inside it. The credit
+     * line takes the net (gross less the stated tax) and the stated tax as given;
+     * the order refuses either one if the position cannot bear it.
+     */
+    #[When('a credit note credits :gross GBP gross including :tax GBP of :code of :name on :date')]
+    public function aCreditNoteCreditsGrossWithTax(
+        string $gross,
+        string $tax,
+        string $code,
+        string $name,
+        string $date,
+    ): void {
+        $net = self::gbp($gross)->minus(self::gbp($tax));
+
+        $this->creditNote($name, $date, [[
+            'line-1',
+            $net,
+            $this->position($name, 'line-1'),
+            [new TaxTotal($code, self::gbp($tax))],
+        ]]);
+    }
+
+    #[When('a credit note credits every line of :name in full on :date')]
+    public function aCreditNoteCreditsEveryLine(string $name, string $date): void
+    {
+        $credits = [];
+
+        foreach (\array_keys($this->invoice($name)['lines']) as $key) {
+            $position = $this->position($name, $key);
+            $credits[] = [$key, $position->remainingNet(), $position];
+        }
+
+        $this->creditNote($name, $date, $credits);
+    }
+
+    #[When(
+        'an adjustment on :date credits :net GBP net of :name and charges :chargeNet GBP plus :chargeTax GBP of :code',
+    )]
+    public function anAdjustmentCreditsAndCharges(
+        string $date,
+        string $net,
+        string $name,
+        string $chargeNet,
+        string $chargeTax,
+        string $code,
+    ): void {
+        $order = $this->draft(OrderOrigin::Adjustment);
+        $position = $this->position($name, 'line-1');
+        // The core credits whatever tax it is handed; the original line's rate is
+        // the business's rule here, so ask the position for that share.
+        $order->creditLine(
+            LineId::fromString('credit-' . $this->sequence),
+            $position,
+            self::gbp($net),
+            $position->taxFor(self::gbp($net)),
+            'unused term of ' . $name,
+        );
+        $order->addLine(self::exclusiveLine(
+            LineId::fromString('charge-' . $this->sequence),
+            'new term',
+            $chargeNet,
+            $chargeTax,
+            $code,
+        ));
+        $order->place(self::at($date));
+        $this->post($order, $date);
+    }
+
+    /**
+     * The consumer states the tax inside the refund, and passes the refunded line's
+     * credit position to bound it. The refund is settled by the provider's webhook,
+     * and the fact it produces carries the stated tax.
+     */
+    #[When('the gateway refunds :amount GBP of :name including :tax GBP of :code on :date')]
+    public function theGatewayRefunds(string $amount, string $name, string $tax, string $code, string $date): void
+    {
+        $this->refundToCard($name, self::gbp($amount), [new TaxTotal(self::code($code), self::gbp($tax))], $date);
+    }
+
+    /**
+     * The consumer works out the refund's tax from the line's credit position, at the
+     * rate the line was charged, and states it on the refund.
+     */
+    #[When('the merchant refunds :net GBP net of :name to the card on :date, with the tax the line bore')]
+    public function theMerchantRefundsWithTheLinesTax(string $net, string $name, string $date): void
+    {
+        $taxes = $this->position($name, 'line-1')->taxFor(self::gbp($net));
+        $gross = self::gbp($net);
+
+        foreach ($taxes as $tax) {
+            $gross = $gross->plus($tax->amount);
+        }
+
+        $this->refundToCard($name, $gross, $taxes, $date);
+    }
+
+    #[Then("the merchant's books show :account at :amount GBP")]
+    public function theMerchantsBooksShow(string $account, string $amount): void
+    {
+        $net = Money::zero(self::GBP);
+
+        foreach ($this->postedEntries() as $entry) {
+            foreach ($entry->lines as $line) {
+                if ($line->account->code !== $account) {
+                    continue;
+                }
+
+                $net = $line->isDebit() ? $net->plus($line->amount) : $net->minus($line->amount);
+            }
+        }
+
+        if (!$net->isEqualTo(self::gbp($amount))) {
+            throw new RuntimeException("Expected {$account} to net to GBP {$amount}, but it nets to {$net}.");
+        }
+    }
+
+    /** Output tax for a calendar month: tax-liability credits less debits, by entry date. */
+    #[Then('the output tax booked in :month is :amount GBP')]
+    public function theOutputTaxBookedIn(string $month, string $amount): void
+    {
+        $owed = Money::zero(self::GBP);
+
+        foreach ($this->postedEntries() as $entry) {
+            $entryMonth = (string) $entry->occurredAt->atTimeZone(TimeZone::utc())->getDate()->getYearMonth();
+
+            if ($entryMonth !== $month) {
+                continue;
+            }
+
+            foreach ($entry->lines as $line) {
+                if (!Str\starts_with($line->account->code, 'tax_liability:')) {
+                    continue;
+                }
+
+                $owed = $line->isDebit() ? $owed->minus($line->amount) : $owed->plus($line->amount);
+            }
+        }
+
+        if (!$owed->isEqualTo(self::gbp($amount))) {
+            throw new RuntimeException(
+                "Expected GBP {$amount} of output tax in {$month}, but the ledger shows {$owed}.",
+            );
+        }
+    }
+
+    #[Then('the placement of :name keeps :code at :amount GBP for reporting')]
+    public function thePlacementKeepsTheCode(string $name, string $code, string $amount): void
+    {
+        foreach ($this->invoice($name)['placed']->totals->taxes as $tax) {
+            if ($tax->code !== $code) {
+                continue;
+            }
+
+            if (!$tax->amount->isEqualTo(self::gbp($amount))) {
+                throw new RuntimeException("Expected {$code} at GBP {$amount} on the placement, but {$tax->amount}.");
+            }
+
+            return;
+        }
+
+        throw new RuntimeException("The placement of {$name} carries no {$code} code.");
+    }
+
+    #[Then('the last credit note relieves :amount GBP of :code')]
+    public function theLastCreditNoteRelieves(string $amount, string $code): void
+    {
+        $relieved = $this->lastCreditTax($code);
+
+        if (!$relieved->isEqualTo(self::gbp($amount))) {
+            throw new RuntimeException(
+                "Expected the credit to relieve GBP {$amount} of {$code}, but it relieves {$relieved}.",
+            );
+        }
+    }
+
+    #[Then('the last credit note returns :gross GBP including :tax GBP of :code')]
+    public function theLastCreditNoteReturns(string $gross, string $tax, string $code): void
+    {
+        $credit = $this->lastCredit ?? throw new RuntimeException('No credit note was raised.');
+        $returned = $credit->lineTotal->negated();
+        $relieved = $this->lastCreditTax($code);
+
+        if (!$returned->isEqualTo(self::gbp($gross)) || !$relieved->isEqualTo(self::gbp($tax))) {
+            throw new RuntimeException(
+                "Expected a credit of GBP {$gross} including GBP {$tax} of {$code}, but the nearest the credit line "
+                . "reaches is {$returned} including {$relieved}: no net credit returns GBP {$gross}.",
+            );
+        }
+    }
+
+    #[Then('that credit note is refused as more than :name has left')]
+    public function thatCreditNoteIsRefused(string $name): void
+    {
+        if ($this->refusal !== null) {
+            return;
+        }
+
+        // Read the projection's raw figures: a CreditableLine built from them would
+        // itself refuse to construct, being credited beyond what was charged.
+        $line = $this->invoice($name)['lines']['line-1'];
+        $relieved = [];
+
+        foreach ($line['taxes'] as $code => $charged) {
+            $credited = $line['creditedTaxes'][$code] ?? Money::zero(self::GBP);
+            $relieved[] = "{$credited} of {$code} relieved against {$charged} booked";
+        }
+
+        throw new RuntimeException(
+            "The credit note was accepted: {$name} is now credited {$line['creditedNet']} net against "
+            . "{$line['net']} charged, with "
+            . Str\join($relieved, ', ')
+            . '.',
+        );
+    }
+
+    private function open(PlacementPolicy $placement): void
+    {
+        $this->ledgerMessages = new InMemoryMessageRepository();
+        $this->ledgers = new EventSourcedAggregateRootRepository(
+            Ledger::class,
+            $this->ledgerMessages,
+            classNameInflector: BillingClassNames::inflector(),
+        );
+        $this->chart = new DefaultChartOfAccounts();
+        $this->placement = $placement;
+        $this->sequence = 0;
+        $this->invoices = [];
+        $this->readings = [];
+        $this->lastCredit = null;
+        $this->refusal = null;
+
+        $this->ledgers->persist(Ledger::open(self::ledgerId()));
+    }
+
+    /**
+     * Places a recurring invoice, journals its placement, and posts the card charge
+     * that pays it in full.
+     *
+     * @param list<array{string, OrderLine}> $lines
+     */
+    private function invoiceAndCharge(string $name, string $date, array $lines): void
+    {
+        $orderId = OrderId::fromString($name);
+        $order = Order::draft(
+            new DraftOrder(
+                $orderId,
+                CustomerId::fromString('subscriber-1'),
+                OrderOrigin::RecurringInvoice,
+                Currency::of(self::GBP),
+            ),
+        );
+
+        $projected = [];
+
+        foreach ($lines as [$key, $line]) {
+            $order->addLine($line);
+            $taxes = [];
+
+            foreach ($line->taxLines as $tax) {
+                $taxes[$tax->code] = $tax->amount;
+            }
+
+            $projected[$key] = [
+                'id' => $line->lineId,
+                'net' => $line->netOfTax(),
+                'taxes' => $taxes,
+                'creditedNet' => Money::zero(self::GBP),
+                'creditedTaxes' => [],
+            ];
+        }
+
+        $order->place(self::at($date));
+        $placed = $this->post($order, $date);
+        $gross = $placed->totals->amountDue;
+
+        $this->invoices[$name] = [
+            'order' => $orderId,
+            'placedAt' => self::at($date),
+            'placed' => $placed,
+            'gross' => $gross,
+            'lines' => $projected,
+        ];
+
+        $this->postTransaction(
+            new Transaction(
+                TransactionId::fromString('txn-charge-' . $name),
+                new Charge(),
+                $gross,
+                self::chargeRef($name),
+                new Provenance(ProvenanceType::Payment, 'pay-' . $name),
+                self::at($date),
+            ),
+        );
+    }
+
+    /**
+     * One credit-note document crediting the given lines, its netted credit posted
+     * to the customer's balance through the real factory.
+     *
+     * A credit with no stated tax takes the original line's share of its net,
+     * which is the merchant's rule in these scenarios, not the core's.
+     *
+     * @param list<array{0: string, 1: Money, 2: CreditableLine, 3?: list<TaxTotal>}> $credits original line key,
+     *     net, position and, optionally, the tax the consumer states
+     */
+    private function creditNote(string $name, string $date, array $credits): void
+    {
+        $order = $this->draft(OrderOrigin::CreditNote);
+
+        foreach ($credits as $credit) {
+            [$key, $net, $position] = $credit;
+
+            $order->creditLine(
+                LineId::fromString("credit-{$this->sequence}-{$key}"),
+                $position,
+                $net,
+                $credit[3] ?? $position->taxFor($net),
+                "credit against {$name} {$key}",
+            );
+        }
+
+        $order->place(self::at($date));
+        $this->post($order, $date);
+    }
+
+    private function draft(OrderOrigin $origin): Order
+    {
+        $this->sequence++;
+
+        return Order::draft(
+            new DraftOrder(
+                OrderId::fromString('document-' . $this->sequence),
+                CustomerId::fromString('subscriber-1'),
+                $origin,
+                Currency::of(self::GBP),
+            ),
+        );
+    }
+
+    /**
+     * Journals what placing the order released: its placement entry, if it moved
+     * anything, and the credit-note fact for any credit it netted to. Credit lines
+     * it recorded update the consumer's projection of each original line.
+     */
+    private function post(Order $order, string $date): OrderPlaced
+    {
+        $placed = null;
+        $netted = null;
+
+        foreach ($order->releaseEvents() as $event) {
+            if ($event instanceof OrderPlaced) {
+                $placed = $event;
+            }
+
+            if ($event instanceof OrderNettedToCredit) {
+                $netted = $event;
+            }
+
+            if ($event instanceof OrderCreditLineAdded) {
+                $this->project($event);
+            }
+        }
+
+        $placed ??= throw new RuntimeException('Placing an order must release billing.order.placed.');
+        $source = JournalSource::fromEvent('billing.order.placed:' . $order->aggregateRootId()->toString());
+        $entry = $this->requirePlacement()->postPlacement(
+            $source,
+            self::at($date),
+            $placed->totals,
+            $this->requireChart(),
+        );
+
+        if ($entry->isSome()) {
+            $this->recordEntry($source, $entry->expect('just checked'));
+        }
+
+        if ($netted !== null) {
+            $this->postTransaction(CreditNoteTransactionFactory::forNettedCredit(
+                $netted,
+                CustomerBalanceId::fromString('cbal-subscriber-1'),
+                new ExternalRef(Provider::fromString('internal'), 'balance', 'subscriber-1'),
+                $this->nextTransactionId(),
+                self::at($date),
+            ));
+        }
+
+        return $placed;
+    }
+
+    private function project(OrderCreditLineAdded $credit): void
+    {
+        $this->lastCredit = $credit->line;
+
+        foreach ($this->invoices as $name => $invoice) {
+            if (!$invoice['order']->equals($credit->credits->order)) {
+                continue;
+            }
+
+            foreach ($invoice['lines'] as $key => $line) {
+                if (!$line['id']->equals($credit->credits->line)) {
+                    continue;
+                }
+
+                $line['creditedNet'] = $line['creditedNet']->plus($credit->line->unitAmount->negated());
+
+                foreach ($credit->line->taxLines as $tax) {
+                    $line['creditedTaxes'][$tax->code] = ($line['creditedTaxes'][$tax->code] ?? Money::zero(self::GBP))->plus(
+                        $tax->amount->negated(),
+                    );
+                }
+
+                $this->invoices[$name]['lines'][$key] = $line;
+            }
+        }
+    }
+
+    /**
+     * Refunds `$gross` of the invoice's first line to the card, stating `$taxes`
+     * against the line's position, and posts the fact the refund produces.
+     *
+     * @param list<TaxTotal> $taxes
+     */
+    private function refundToCard(string $name, Money $gross, array $taxes, string $date): void
+    {
+        $invoice = $this->invoice($name);
+        $refund = Refund::request(
+            new RequestRefund(
+                RefundId::fromString('ref-' . $name),
+                RefundedCharge::of(
+                    PaymentId::fromString('pay-' . $name),
+                    TransactionId::fromString('txn-charge-' . $name),
+                    self::chargeRef($name),
+                ),
+                $gross,
+                RefundReason::CustomerRequest,
+                new ChargeRefundability($invoice['gross'], Money::zero(self::GBP)),
+                RefundRoute::toGateway(),
+                Some($invoice['lines']['line-1']['id']),
+                $taxes,
+                Some($this->position($name, 'line-1')),
+            ),
+        )->expect('the refund and its tax fit the charge and the line');
+
+        $refund->succeedFromGateway(
+            new ExternalRef(Provider::fromString('stripe'), 'refund', 're-' . $name),
+            $this->nextTransactionId(),
+            self::at($date),
+        );
+
+        $this->postTransaction($refund->producedTransaction()->expect('a succeeded refund produces its fact'));
+    }
+
+    /** The credit position of one invoice line, as the consumer's projection holds it now. */
+    private function position(string $name, string $key): CreditableLine
+    {
+        $invoice = $this->invoice($name);
+        $line = $invoice['lines'][$key] ?? throw new RuntimeException("{$name} has no line {$key}.");
+        $taxes = [];
+
+        foreach ($line['taxes'] as $code => $charged) {
+            $taxes[] = new CreditableTax(
+                self::code((string) $code),
+                $charged,
+                $line['creditedTaxes'][$code] ?? Money::zero(self::GBP),
+            );
+        }
+
+        return new CreditableLine(
+            new CreditedLine($invoice['order'], $line['id'], $invoice['placedAt']),
+            $line['net'],
+            $line['creditedNet'],
+            $taxes,
+        );
+    }
+
+    private function lastCreditTax(string $code): Money
+    {
+        $credit = $this->lastCredit ?? throw new RuntimeException('No credit note was raised.');
+        $taxes = Vec\filter($credit->taxLines, static fn(TaxLine $tax): bool => $tax->code === $code);
+
+        return ($taxes[0] ?? throw new RuntimeException("The credit carries no {$code}."))->amount->negated();
+    }
+
+    private function postTransaction(Transaction $transaction): void
+    {
+        $ledger = $this->retrieveLedger();
+        $ledger
+            ->recordTransaction($transaction, new DefaultPostingPolicy()->post($transaction, $this->requireChart()))
+            ->expect('every period is open in these scenarios');
+        $this->requireLedgers()->persist($ledger);
+    }
+
+    private function recordEntry(JournalSource $source, JournalEntry $entry): void
+    {
+        $ledger = $this->retrieveLedger();
+        $ledger->recordEntry($source, $entry)->expect('every period is open in these scenarios');
+        $this->requireLedgers()->persist($ledger);
+    }
+
+    /** @return list<JournalEntry> */
+    private function postedEntries(): array
+    {
+        $messages = $this->ledgerMessages ?? throw new RuntimeException('The scenario has no ledger.');
+        $entries = [];
+
+        foreach ($messages->retrieveAll(self::ledgerId()) as $message) {
+            $event = $message->payload();
+
+            if ($event instanceof JournalEntryPosted) {
+                $entries[] = $event->entry;
+            }
+        }
+
+        return $entries;
+    }
+
+    /**
+     * @return array{
+     *     order: OrderId,
+     *     placedAt: Instant,
+     *     placed: OrderPlaced,
+     *     gross: Money,
+     *     lines: array<string, array{id: LineId, net: Money, taxes: array<string, Money>, creditedNet: Money, creditedTaxes: array<string, Money>}>
+     * }
+     */
+    private function invoice(string $name): array
+    {
+        return $this->invoices[$name] ?? throw new RuntimeException("No invoice called {$name} was placed.");
+    }
+
+    private static function exclusiveLine(
+        LineId $id,
+        string $description,
+        string $net,
+        string $tax,
+        string $code,
+    ): OrderLine {
+        if ($description === '') {
+            throw new RuntimeException('A line needs a description.');
+        }
+
+        return new OrderLine(
+            $id,
+            new None(),
+            $description,
+            1,
+            self::gbp($net),
+            [],
+            [new TaxLine(self::code($code), $code, TaxTreatment::Exclusive, self::gbp($tax))],
+            self::gbp($net)->plus(self::gbp($tax)),
+        );
+    }
+
+    private static function lineId(string $name, string $key): LineId
+    {
+        return LineId::fromString("{$name}-{$key}");
+    }
+
+    private static function chargeRef(string $name): ExternalRef
+    {
+        return new ExternalRef(Provider::fromString('stripe'), 'charge', 'ch-' . $name);
+    }
+
+    /** @return non-empty-string */
+    private static function code(string $code): string
+    {
+        return $code !== '' ? $code : throw new RuntimeException('A tax code cannot be empty.');
+    }
+
+    private static function gbp(string $amount): Money
+    {
+        return Money::of($amount, self::GBP);
+    }
+
+    private static function at(string $date): Instant
+    {
+        return LocalDate::parse($date)->atTime(LocalTime::midnight())->atTimeZone(TimeZone::utc())->getInstant();
+    }
+
+    private static function ledgerId(): LedgerId
+    {
+        return LedgerId::fromString('merchant-ledger');
+    }
+
+    private function nextTransactionId(): TransactionId
+    {
+        $this->sequence++;
+
+        return TransactionId::fromString('txn-' . $this->sequence);
+    }
+
+    private function retrieveLedger(): Ledger
+    {
+        return $this->requireLedgers()->retrieve(self::ledgerId());
+    }
+
+    /** @return EventSourcedAggregateRootRepository<Ledger> */
+    private function requireLedgers(): EventSourcedAggregateRootRepository
+    {
+        return $this->ledgers ?? throw new RuntimeException('The scenario has no ledger.');
+    }
+
+    private function requireChart(): ChartOfAccounts
+    {
+        return $this->chart ?? throw new RuntimeException('The scenario has no ledger.');
+    }
+
+    private function requirePlacement(): PlacementPolicy
+    {
+        return $this->placement ?? throw new RuntimeException('The scenario has no ledger.');
+    }
+}

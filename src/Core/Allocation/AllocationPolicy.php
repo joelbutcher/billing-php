@@ -1,0 +1,115 @@
+<?php
+
+declare(strict_types=1);
+
+namespace JoelButcher\Billing\Core\Allocation;
+
+use Brick\Money\Money;
+use DomainException;
+use JoelButcher\Billing\Contracts\Allocation\AllocatedAmount;
+use JoelButcher\Billing\Contracts\Ordering\OrderId;
+use Psl\Iter;
+
+/**
+ * The precondition for each funding command on an allocation, composing
+ * {@see AllocationSplit}, {@see AllocationGuards} and {@see AllocationMatching}.
+ *
+ * An allocation opened with a line breakdown is funded line by line; one opened
+ * without is funded at order level, and each mode refuses the other's command.
+ * {@see self::assertLineSplitAllowed()} also returns what to record, so the
+ * aggregate calls it once and records the result. Every method throws
+ * `DomainException` on refusal, before anything is recorded.
+ */
+final class AllocationPolicy
+{
+    /**
+     * @param array<string, Money> $lineCaps
+     */
+    public static function assertCanAllocateAtOrderLevel(array $lineCaps): void
+    {
+        if ($lineCaps !== []) {
+            throw new DomainException('This order has a line breakdown; allocate across its lines.');
+        }
+    }
+
+    /**
+     * Validate a line-level split and match each slice against its line, returning
+     * the per-line amounts to record and the total excess.
+     *
+     * The split reconciles to what the funding source is offering, not to the
+     * order total. Reconciling to the total would let a line-itemised order be
+     * funded only once, in full, by one source, ruling out split tender, deposit
+     * then balance, and staged finance.
+     *
+     * The split's shape is checked whole: {@see AllocationSplit} refuses slices that
+     * under- or over-sum `$offered`, target the same or a foreign line, or include
+     * an order-level obligation, so no part of a malformed request is silently
+     * dropped or invented. Once the shape is accepted, each slice is matched with
+     * {@see AllocationMatching::match()} against what its own line still owes, and
+     * each slice's excess is folded into one total. The offer is money that has
+     * already arrived whichever line it is aimed at, so a slice that overruns its
+     * line is capped, not refused.
+     *
+     * It also re-checks that the line caps sum to the obligation total rather than
+     * trusting that they were only ever produced by opening the allocation.
+     *
+     * @param Money                $offered        what this source is applying; the split must exhaust it
+     * @param array<string, Money> $lineCaps       obligation key => the line's seeded cap
+     * @param array<string, Money> $allocatedByKey obligation key => net already allocated to that line
+     */
+    public static function assertLineSplitAllowed(
+        OrderId $order,
+        Money $obligationTotal,
+        Money $offered,
+        array $lineCaps,
+        array $allocatedByKey,
+        AllocatedAmount ...$slices,
+    ): LineSplitMatch {
+        if ($lineCaps === []) {
+            throw new DomainException('This order has no line breakdown; allocate at order level.');
+        }
+
+        $capsTotal = Money::zero($obligationTotal->getCurrency());
+
+        foreach ($lineCaps as $cap) {
+            $capsTotal = $capsTotal->plus($cap);
+        }
+
+        if (!$capsTotal->isEqualTo($obligationTotal)) {
+            throw new DomainException('The line caps must sum to the obligation total.');
+        }
+
+        // Checked before the split, so a foreign-currency offer is refused as a
+        // domain rejection rather than surfacing as a Brick mismatch from the caps.
+        if (!$offered->getCurrency()->is($obligationTotal->getCurrency())) {
+            throw new DomainException('The allocated amount currency must match the obligation currency.');
+        }
+
+        $validated = AllocationSplit::validate($offered, ...$slices);
+
+        /** @var list<AllocatedAmount> $applied */
+        $applied = [];
+        $excess = Money::zero($obligationTotal->getCurrency());
+
+        foreach ($validated as $slice) {
+            AllocationGuards::assertBelongsToOrder($slice->obligation->order, $order);
+
+            $key = $slice->obligation->key();
+
+            if (!Iter\contains_key($lineCaps, $key)) {
+                throw new DomainException('This split targets a line that is not part of this order\'s breakdown.');
+            }
+
+            $remaining = $lineCaps[$key]->minus($allocatedByKey[$key] ?? Money::zero($obligationTotal->getCurrency()));
+            $match = AllocationMatching::match($slice->amount, $remaining);
+
+            if ($match->hasApplied()) {
+                $applied[] = new AllocatedAmount($slice->obligation, $match->applied);
+            }
+
+            $excess = $excess->plus($match->excess);
+        }
+
+        return new LineSplitMatch($applied, $excess);
+    }
+}

@@ -1,0 +1,25 @@
+# Path-based git attributes
+# https://www.kernel.org/pub/software/scm/git/docs/gitattributes.html
+# Exclude development-only files from distribution archives. A consumer's install
+# carries src/, composer.json, README.md, CHANGELOG.md and LICENSE.
+/.editorconfig export-ignore
+/.gitattributes export-ignore
+/.github export-ignore
+/.gitignore export-ignore
+/.phpactor.json export-ignore
+/behat.yml.dist export-ignore
+/AGENTS.md export-ignore
+/CONTRIBUTING.md export-ignore
+/SECURITY.md export-ignore
+/docs export-ignore
+/examples export-ignore
+/features export-ignore
+/infection.json5 export-ignore
+/mago.toml export-ignore
+/phpstan.core.neon export-ignore
+/phpstan.neon.dist export-ignore
+/phpunit.core.xml.dist export-ignore
+/phpunit.xml.dist export-ignore
+/tests export-ignore
+/tools export-ignore
+*.sqlite filter=lfs diff=lfs merge=lfs -text

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Search existing issues and pull requests
+    url: https://github.com/joelbutcher/billing-core-php/issues?q=is%3Aissue
+    about: Check whether it has been reported or discussed already, open or closed, before filing.
+  - name: Report a security vulnerability
+    url: https://github.com/joelbutcher/billing-core-php/security/advisories/new
+    about: Report it privately. Do not open a public issue.

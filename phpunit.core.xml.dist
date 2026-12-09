@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/12.0/phpunit.xsd"
+        bootstrap="vendor/autoload.php"
+        colors="true"
+        failOnWarning="true"
+        failOnRisky="true"
+        failOnEmptyTestSuite="true"
+        beStrictAboutOutputDuringTests="true"
+>
+    <php>
+        <ini name="memory_limit" value="1G"/>
+    </php>
+    <testsuites>
+        <testsuite name="Contracts and Core">
+            <directory>tests/Contract</directory>
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Tooling">
+            <directory>tests/Tooling</directory>
+        </testsuite>
+        <testsuite name="Examples">
+            <directory>tests/Examples</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

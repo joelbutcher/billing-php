@@ -1,0 +1,367 @@
+<?php
+
+declare(strict_types=1);
+
+namespace JoelButcher\Billing\Tests\Contract\Financing;
+
+use Brick\DateTime\Instant;
+use Brick\Money\Money;
+use DomainException;
+use InvalidArgumentException;
+use JoelButcher\Billing\Contracts\Financing\LenderAdvanceAggregateRoot;
+use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
+use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
+use JoelButcher\Billing\Contracts\Ledger\Transaction;
+use JoelButcher\Billing\Contracts\Ledger\TransactionId;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdvanceClawback;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Commission;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\CommissionClawback;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderAdvance as LenderAdvanceTransaction;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToLender;
+use JoelButcher\Billing\Contracts\Ordering\OrderId;
+use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
+use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Billing\Core\Financing\Command\FundLenderAdvance;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceClawbackRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionClawbackRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceFunded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceRefundedToLender;
+use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
+use JoelButcher\Billing\Core\Ledger\DefaultPostingPolicy;
+use JoelButcher\Billing\Infra\Financing\LenderAdvance;
+use JoelButcher\Billing\Testing\Scenario\AggregateScenario;
+use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Psl\Collection\Vector;
+
+#[CoversNothing]
+final class LenderAdvanceTest extends TestCase
+{
+    /**
+     * @return AggregateScenario<LenderAdvance>
+     */
+    private static function scenario(): AggregateScenario
+    {
+        return AggregateScenario::for(LenderAdvance::class, LenderAdvanceId::fromString('advance-1'));
+    }
+
+    private static function ref(string $type, string $provider = 'acme_lender'): ExternalRef
+    {
+        return new ExternalRef(Provider::fromString($provider), $type, "{$type}_1");
+    }
+
+    private static function gbp(string $amount): Money
+    {
+        return Money::of($amount, 'GBP');
+    }
+
+    /**
+     * @return Vector<OrderId>
+     */
+    private static function orders(): Vector
+    {
+        return new Vector([OrderId::fromString('order-1'), OrderId::fromString('order-2')]);
+    }
+
+    private static function funded(string $amount = '900.00'): LenderAdvanceFunded
+    {
+        return new LenderAdvanceFunded(
+            Provider::fromString('acme_lender'),
+            self::orders(),
+            self::gbp($amount),
+            self::ref('advance'),
+            TransactionId::fromString('txn-adv'),
+            Instant::of(1_000),
+        );
+    }
+
+    private static function fund(string $amount = '900.00', string $provider = 'acme_lender'): LenderAdvance
+    {
+        return LenderAdvance::fund(
+            new FundLenderAdvance(
+                LenderAdvanceId::fromString('advance-1'),
+                Provider::fromString('acme_lender'),
+                self::orders(),
+                self::gbp($amount),
+                self::ref('advance', $provider),
+                TransactionId::fromString('txn-adv'),
+                Instant::of(1_000),
+            ),
+        );
+    }
+
+    private static function commission(string $amount): LenderAdvanceCommissionRecorded
+    {
+        return new LenderAdvanceCommissionRecorded(
+            TransactionId::fromString('txn-com'),
+            self::gbp($amount),
+            self::ref('commission'),
+            Instant::of(2_000),
+        );
+    }
+
+    private static function clawback(string $amount): LenderAdvanceClawbackRecorded
+    {
+        return new LenderAdvanceClawbackRecorded(
+            TransactionId::fromString('txn-clw'),
+            self::gbp($amount),
+            self::ref('clawback'),
+            self::orders(),
+            Instant::of(3_000),
+        );
+    }
+
+    /**
+     * @param int<0, max> $at
+     */
+    private static function single(LenderAdvance $advance, int $at): Transaction
+    {
+        return $advance->producedTransactions()->at($at);
+    }
+
+    // --- Funding ----------------------------------------------------------------
+
+    #[Test]
+    public function fundingRecordsTheAdvanceAndPostsItToTheLendersClearingAccount(): void
+    {
+        self::scenario()
+            ->whenCreating(static fn(): LenderAdvance => self::fund())
+            ->then(self::funded())
+            ->andState(static function (LenderAdvance $advance): void {
+                self::assertInstanceOf(LenderAdvanceAggregateRoot::class, $advance);
+                self::assertCount(1, $advance->producedTransactions());
+
+                $transaction = self::single($advance, 0);
+
+                self::assertInstanceOf(LenderAdvanceTransaction::class, $transaction->type);
+                self::assertTrue($transaction->money->isEqualTo(self::gbp('900.00')));
+                self::assertSame(ProvenanceType::LenderAdvance, $transaction->provenance->type);
+                self::assertSame('advance-1', $transaction->provenance->reference);
+                self::assertSame('txn-adv', $transaction->id->value);
+
+                $entry = new DefaultPostingPolicy()->post($transaction, new DefaultChartOfAccounts());
+                self::assertSame('lender_clearing:acme_lender', $entry->lines->at(0)->account->code);
+                self::assertSame('accounts_receivable', $entry->lines->at(1)->account->code);
+            });
+    }
+
+    #[Test]
+    public function anAdvanceUnderAnotherLendersReferenceIsRefused(): void
+    {
+        // Left unchecked, the advance would post to lender_clearing:other_lender.
+        self::scenario()
+            ->whenCreating(static fn(): LenderAdvance => self::fund('900.00', 'other_lender'))
+            ->thenFailsWith(DomainException::class, 'The advance reference names other_lender');
+    }
+
+    #[Test]
+    public function aNonPositiveAdvanceIsRefused(): void
+    {
+        self::scenario()
+            ->whenCreating(static fn(): LenderAdvance => self::fund('0.00'))
+            ->thenFailsWith(DomainException::class, 'An advance must be strictly positive.');
+    }
+
+    // --- Commission -------------------------------------------------------------
+
+    #[Test]
+    public function commissionIsRecordedAsTheLenderStatesIt(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(static fn(LenderAdvance $advance) => $advance->recordCommission(
+                TransactionId::fromString('txn-com'),
+                self::gbp('90.00'),
+                self::ref('commission'),
+                Instant::of(2_000),
+            ))
+            ->then(self::commission('90.00'))
+            ->andState(static function (LenderAdvance $advance): void {
+                self::assertInstanceOf(Commission::class, self::single($advance, 1)->type);
+                self::assertTrue(self::single($advance, 1)->money->isEqualTo(self::gbp('90.00')));
+            });
+    }
+
+    #[Test]
+    public function commissionUnderAnotherLendersReferenceIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(static fn(LenderAdvance $advance) => $advance->recordCommission(
+                TransactionId::fromString('txn-com'),
+                self::gbp('90.00'),
+                self::ref('commission', 'other_lender'),
+                Instant::of(2_000),
+            ))
+            ->thenFailsWith(DomainException::class, 'The commission reference names other_lender');
+    }
+
+    #[Test]
+    public function commissionTakenBackIsCappedAtEveryCommissionRecorded(): void
+    {
+        self::scenario()
+            ->given(
+                self::funded(),
+                self::commission('60.00'),
+                self::commission('40.00'),
+                new LenderAdvanceCommissionClawbackRecorded(
+                    TransactionId::fromString('txn-ccb-1'),
+                    self::gbp('70.00'),
+                    self::ref('clawback'),
+                    Instant::of(2_500),
+                ),
+            )
+            ->when(static fn(LenderAdvance $advance) => $advance->recordCommissionClawback(
+                TransactionId::fromString('txn-ccb-2'),
+                self::gbp('30.01'),
+                self::ref('clawback'),
+                Instant::of(3_000),
+            ))
+            ->thenFailsWith(DomainException::class, 'Commission taken back cannot exceed the GBP 100.00');
+    }
+
+    #[Test]
+    public function commissionCanBeTakenBackUpToWhatWasRecorded(): void
+    {
+        $clawback = new LenderAdvanceCommissionClawbackRecorded(
+            TransactionId::fromString('txn-ccb'),
+            self::gbp('100.00'),
+            self::ref('clawback'),
+            Instant::of(3_000),
+        );
+
+        self::scenario()
+            ->given(self::funded(), self::commission('100.00'))
+            ->when(static fn(LenderAdvance $advance) => $advance->recordCommissionClawback(
+                TransactionId::fromString('txn-ccb'),
+                self::gbp('100.00'),
+                self::ref('clawback'),
+                Instant::of(3_000),
+            ))
+            ->then($clawback)
+            ->andState(static function (LenderAdvance $advance): void {
+                self::assertInstanceOf(CommissionClawback::class, self::single($advance, 2)->type);
+            });
+    }
+
+    // --- Returns ----------------------------------------------------------------
+
+    #[Test]
+    public function aClawbackCarriesTheAdvancesOrders(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(static fn(LenderAdvance $advance) => $advance->recordClawback(
+                TransactionId::fromString('txn-clw'),
+                self::gbp('400.00'),
+                self::ref('clawback'),
+                Instant::of(3_000),
+            ))
+            ->then(self::clawback('400.00'))
+            ->andState(static function (LenderAdvance $advance): void {
+                self::assertInstanceOf(AdvanceClawback::class, self::single($advance, 1)->type);
+            });
+    }
+
+    #[Test]
+    public function aRefundToTheLenderCarriesTheTaxYouStated(): void
+    {
+        $levy = new TaxTotal('LEVY', self::gbp('102.56'));
+
+        self::scenario()
+            ->given(self::funded('1000.00'))
+            ->when(static fn(LenderAdvance $advance) => $advance->refundToLender(
+                TransactionId::fromString('txn-rtl'),
+                self::gbp('1000.00'),
+                [$levy],
+                self::ref('refund'),
+                Instant::of(4_000),
+            ))
+            ->then(
+                new LenderAdvanceRefundedToLender(
+                    TransactionId::fromString('txn-rtl'),
+                    self::gbp('1000.00'),
+                    [$levy],
+                    self::ref('refund'),
+                    self::orders(),
+                    Instant::of(4_000),
+                ),
+            )
+            ->andState(static function (LenderAdvance $advance) use ($levy): void {
+                $refund = self::single($advance, 1);
+
+                self::assertInstanceOf(RefundToLender::class, $refund->type);
+                self::assertSame([$levy], $refund->taxes);
+            });
+    }
+
+    #[Test]
+    public function aRefundWhoseTaxExceedsItIsRefusedBeforeAnythingIsRecorded(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(static fn(LenderAdvance $advance) => $advance->refundToLender(
+                TransactionId::fromString('txn-rtl'),
+                self::gbp('100.00'),
+                [new TaxTotal('LEVY', self::gbp('100.01'))],
+                self::ref('refund'),
+                Instant::of(4_000),
+            ))
+            ->thenFailsWith(InvalidArgumentException::class, 'cannot exceed its amount');
+    }
+
+    #[Test]
+    public function everyKindOfReturnCountsTowardsOneCapAtTheAdvance(): void
+    {
+        $refunded = new LenderAdvanceRefundedToLender(
+            TransactionId::fromString('txn-rtl'),
+            self::gbp('500.00'),
+            [],
+            self::ref('refund'),
+            self::orders(),
+            Instant::of(3_600),
+        );
+
+        self::scenario()
+            ->given(self::funded(), self::clawback('400.00'), $refunded)
+            ->when(static fn(LenderAdvance $advance) => $advance->recordClawback(
+                TransactionId::fromString('txn-clw-2'),
+                self::gbp('0.01'),
+                self::ref('clawback'),
+                Instant::of(5_000),
+            ))
+            ->thenFailsWith(DomainException::class, 'GBP 900.00 has gone back already');
+    }
+
+    #[Test]
+    public function aRefundToTheLenderBeyondWhatRemainsIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded(), self::clawback('900.00'))
+            ->when(static fn(LenderAdvance $advance) => $advance->refundToLender(
+                TransactionId::fromString('txn-rtl'),
+                self::gbp('0.01'),
+                [],
+                self::ref('refund'),
+                Instant::of(4_000),
+            ))
+            ->thenFailsWith(DomainException::class, 'A refund to the lender of GBP 0.01 would give back more');
+    }
+
+    #[Test]
+    public function aReturnUnderAnotherLendersReferenceIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(static fn(LenderAdvance $advance) => $advance->recordClawback(
+                TransactionId::fromString('txn-clw'),
+                self::gbp('10.00'),
+                self::ref('clawback', 'other_lender'),
+                Instant::of(4_000),
+            ))
+            ->thenFailsWith(DomainException::class, 'The clawback reference names other_lender');
+    }
+}

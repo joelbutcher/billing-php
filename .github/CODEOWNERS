@@ -1,0 +1,6 @@
+# Every change needs a review from the maintainer. The tooling, its tests and CI are listed
+# separately so their ownership stays explicit if the default line ever changes.
+*               @joelbutcher
+/tools/         @joelbutcher
+/.github/       @joelbutcher
+/tests/Tooling/ @joelbutcher

@@ -246,16 +246,6 @@ php tools/check-stored-payload-fixtures.php origin/main
 `TransactionTypeNames::default()` and pinned in `TransactionTypeWireNamesTest`. Encode every Brick
 value in a payload through `PayloadValues`.
 
-**Meet the gates; never change them to pass.** The **Gate integrity** workflow fails a pull request
-that adds a suppression (`@phpstan-ignore`, `@codeCoverageIgnore`, `@infection-ignore`, `@mago-expect`
-or `@mago-ignore`) or touches gate configuration: `phpstan*.neon*`, `phpunit*.xml*`, `infection.json5`,
-`mago.toml`, `behat.yml.dist`, `tools/`, `tests/Tooling/`, `.github/` or the `scripts` of
-`composer.json`. Tests may use `@phpstan-ignore argument.type` to pass an invalid argument to a guard on
-purpose; nothing else is allowed. It also warns when a change deletes tests or scenarios. If a gate
-itself must change, say why in the pull request, and a maintainer approves it with the
-`gate-change-approved` label. Run the same check locally with
-`php tools/check-gate-integrity.php origin/main`.
-
 **Keep tenancy in headers.** `TenantId` never appears in aggregate state or an event payload.
 
 **Keep repositories narrow.** Repository contracts load and persist one stream. Do not add query

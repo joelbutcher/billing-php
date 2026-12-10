@@ -50,18 +50,18 @@ jobs:
         run: |
           if printf '%s' "$BODY" | php tools/check-linked-issue.php; then
             if [ "$HAS_LABEL" = "true" ]; then
-              gh pr edit "$NUMBER" --remove-label needs-issue
+              gh api -X DELETE "repos/$GH_REPO/issues/$NUMBER/labels/needs-issue" --silent
             fi
             exit 0
           fi
 
           if [ "$HAS_LABEL" != "true" ]; then
-            gh pr edit "$NUMBER" --add-label needs-issue
+            gh api "repos/$GH_REPO/issues/$NUMBER/labels" -f "labels[]=needs-issue" --silent
           fi
 
           marker='<!-- linked-issue -->'
           if ! gh api "repos/$GH_REPO/issues/$NUMBER/comments" --paginate --jq '.[].body' | grep -qF "$marker"; then
-            gh pr comment "$NUMBER" --body "$marker
+            gh api "repos/$GH_REPO/issues/$NUMBER/comments" --silent -f body="$marker
           Thanks for the pull request. This project asks for an issue before every pull request, so the change can be agreed before anyone writes or reviews code: see [Issue first](https://github.com/$GH_REPO/blob/main/CONTRIBUTING.md#issue-first).
 
           Please link the issue in the description, for example \`Closes #123\`, or open one and link it. Until then this pull request is labelled \`needs-issue\` and may be closed."

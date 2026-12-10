@@ -45,6 +45,28 @@ interface OrderAggregateRoot extends AggregateRoot
         string $description,
     ): void;
 
+    /**
+     * Records, on this placed order, that a credit note or a refund relieves part
+     * of one of its lines: `$net` of its net and `$taxes` of its tax, each positive.
+     *
+     * This order is the one record of what has been relieved against each of its
+     * lines, so it refuses a relief the line cannot bear by the rules of
+     * {@see creditLine()}, counting every relief recorded before it, whatever
+     * position the credit note or refund was built from. Record it, and persist
+     * this order, before you persist the credit note or the refund.
+     *
+     * @param list<TaxTotal> $taxes
+     */
+    public function recordLineCredit(LineId $lineId, Money $net, array $taxes, RelievingDocument $relievedBy): void;
+
+    /**
+     * What one of this placed order's lines still has left to credit: its net and
+     * tax as charged, less every relief recorded against it. Build a credit note's
+     * credit line, or bound a refund that states tax, from this position, read
+     * before you record the relief.
+     */
+    public function creditPosition(LineId $lineId): CreditableLine;
+
     public function applyDiscount(DiscountSnapshot $discount): void;
 
     public function place(Instant $placedAt): void;

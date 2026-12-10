@@ -12,6 +12,7 @@ use JoelButcher\Billing\Core\Ordering\Event\OrderDrafted;
 use JoelButcher\Billing\Core\Ordering\Event\OrderExpired;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdded;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdjusted;
+use JoelButcher\Billing\Core\Ordering\Event\OrderLineCredited;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineRemoved;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPaid;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPartiallyPaid;
@@ -57,6 +58,7 @@ final class OrderingEventNamesTest extends TestCase
                 OrderMarkedRefunded::class => 'billing.order.marked_refunded',
                 OrderMarkedUnpaid::class => 'billing.order.marked_unpaid',
                 OrderCompleted::class => 'billing.order.completed',
+                OrderLineCredited::class => 'billing.order.line_credited',
             ],
             OrderingEventNames::MAP,
         );
@@ -65,8 +67,8 @@ final class OrderingEventNamesTest extends TestCase
     #[Test]
     public function everyOrderingEventIsMappedExactlyOnce(): void
     {
-        self::assertCount(19, OrderingEventNames::MAP);
-        self::assertCount(19, Dict\unique(OrderingEventNames::MAP));
+        self::assertCount(20, OrderingEventNames::MAP);
+        self::assertCount(20, Dict\unique(OrderingEventNames::MAP));
     }
 
     #[Test]

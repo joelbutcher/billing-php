@@ -17,6 +17,7 @@ use JoelButcher\Billing\Contracts\Ordering\OrderLine;
 use JoelButcher\Billing\Contracts\Ordering\OrderOrigin;
 use JoelButcher\Billing\Contracts\Ordering\OrderState;
 use JoelButcher\Billing\Contracts\Ordering\OrderTotals;
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocument;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\CustomerId;
 use JoelButcher\Billing\Contracts\Shared\DeadlineId;
@@ -30,6 +31,7 @@ use JoelButcher\Billing\Core\Ordering\Event\OrderDrafted;
 use JoelButcher\Billing\Core\Ordering\Event\OrderExpired;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdded;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdjusted;
+use JoelButcher\Billing\Core\Ordering\Event\OrderLineCredited;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineRemoved;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPaid;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPartiallyPaid;
@@ -41,6 +43,7 @@ use JoelButcher\Billing\Core\Ordering\Event\OrderPaymentDeadlineSet;
 use JoelButcher\Billing\Core\Ordering\Event\OrderPlaced;
 use JoelButcher\Billing\Core\Ordering\Event\OrderSettlementResumed;
 use JoelButcher\Billing\Core\Ordering\Event\OrderSettlementSuspended;
+use JoelButcher\Billing\Core\Ordering\LineReliefPolicy;
 use JoelButcher\Billing\Core\Ordering\OrderLifecycle;
 use JoelButcher\Billing\Core\Ordering\OrderPolicy;
 use Superscript\Monads\Option\Option;
@@ -86,7 +89,26 @@ final class Order implements OrderAggregateRoot
      */
     private array $creditedTaxByLine = [];
 
+    /**
+     * Net relieved against each of this order's own lines by credit notes and
+     * refunds, keyed by line id. Distinct from {@see $creditedNetByLine}, which
+     * holds what this document's own credit lines credit on other orders.
+     *
+     * @var array<string, Money>
+     */
+    private array $relievedNetByLine = [];
+
+    /**
+     * Tax relieved against each of this order's own lines, keyed by line id then
+     * by tax code.
+     *
+     * @var array<string, array<string, Money>>
+     */
+    private array $relievedTaxByLine = [];
+
     private ?Money $amountDue = null;
+
+    private ?Instant $placedAt = null;
 
     private ?OrderTotals $netCredit = null;
 
@@ -154,6 +176,25 @@ final class Order implements OrderAggregateRoot
         );
 
         $this->recordThat(new OrderCreditLineAdded($line, $position->credits));
+    }
+
+    public function recordLineCredit(LineId $lineId, Money $net, array $taxes, RelievingDocument $relievedBy): void
+    {
+        LineReliefPolicy::assertFits($this->creditPosition($lineId), $net, $taxes);
+
+        $this->recordThat(new OrderLineCredited($lineId, $net, $taxes, $relievedBy));
+    }
+
+    public function creditPosition(LineId $lineId): CreditableLine
+    {
+        return LineReliefPolicy::position(
+            $this->placedAt,
+            $this->aggregateRootId(),
+            $this->lines,
+            $lineId,
+            $this->relievedNetByLine[$lineId->value] ?? Money::zero($this->currency),
+            $this->relievedTaxByLine[$lineId->value] ?? [],
+        );
     }
 
     public function removeLine(LineId $lineId): void
@@ -372,6 +413,21 @@ final class Order implements OrderAggregateRoot
         }
     }
 
+    protected function applyOrderLineCredited(OrderLineCredited $event): void
+    {
+        $line = $event->lineId->value;
+
+        $this->relievedNetByLine[$line] = ($this->relievedNetByLine[$line] ?? Money::zero(
+            $event->net->getCurrency(),
+        ))->plus($event->net);
+
+        foreach ($event->taxes as $tax) {
+            $this->relievedTaxByLine[$line][$tax->code] = ($this->relievedTaxByLine[$line][$tax->code] ?? Money::zero(
+                $tax->amount->getCurrency(),
+            ))->plus($tax->amount);
+        }
+    }
+
     protected function applyOrderLineRemoved(OrderLineRemoved $event): void
     {
         unset($this->lines[$event->lineId->value]);
@@ -390,6 +446,7 @@ final class Order implements OrderAggregateRoot
     protected function applyOrderPlaced(OrderPlaced $event): void
     {
         $this->amountDue = $event->totals->amountDue;
+        $this->placedAt = $event->placedAt;
         $this->state = OrderState::Placed;
     }
 

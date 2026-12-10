@@ -21,9 +21,11 @@ use JoelButcher\Billing\Contracts\Ordering\OrderLine;
 use JoelButcher\Billing\Contracts\Ordering\OrderOrigin;
 use JoelButcher\Billing\Contracts\Ordering\OrderState;
 use JoelButcher\Billing\Contracts\Ordering\OrderTotals;
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocument;
 use JoelButcher\Billing\Contracts\Ordering\TaxLine;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Ordering\TaxTreatment;
+use JoelButcher\Billing\Contracts\Refunds\RefundId;
 use JoelButcher\Billing\Contracts\Shared\CustomerId;
 use JoelButcher\Billing\Contracts\Shared\DeadlineId;
 use JoelButcher\Billing\Core\Ordering\Command\DraftOrder;
@@ -36,6 +38,7 @@ use JoelButcher\Billing\Core\Ordering\Event\OrderDrafted;
 use JoelButcher\Billing\Core\Ordering\Event\OrderExpired;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdded;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdjusted;
+use JoelButcher\Billing\Core\Ordering\Event\OrderLineCredited;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineRemoved;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPaid;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPartiallyPaid;
@@ -263,6 +266,174 @@ final class OrderTest extends TestCase
                 'On a fresh sale',
             ))
             ->thenFailsWith(DomainException::class, 'only a corrective document');
+    }
+
+    // --- Relief recorded on the original order ----------------------------
+
+    #[Test]
+    public function theOriginalOrderRecordsAReliefThatFitsItsLine(): void
+    {
+        self::scenario()
+            ->given(...self::taxedPlacedFacts())
+            ->when(static fn(Order $order) => $order->recordLineCredit(
+                LineId::fromString('line-1'),
+                self::gbp('40.00'),
+                [new TaxTotal('VAT', self::gbp('8.00'))],
+                self::note('note-1'),
+            ))
+            ->then(
+                new OrderLineCredited(
+                    LineId::fromString('line-1'),
+                    self::gbp('40.00'),
+                    [new TaxTotal('VAT', self::gbp('8.00'))],
+                    self::note('note-1'),
+                ),
+            )
+            ->andState(static function (Order $order): void {
+                $position = $order->creditPosition(LineId::fromString('line-1'));
+
+                self::assertTrue($position->creditedNet->isEqualTo(self::gbp('40.00')));
+                self::assertTrue($position->taxes[0]->credited->isEqualTo(self::gbp('8.00')));
+            });
+    }
+
+    #[Test]
+    public function aLinesPositionIsItsChargeLessEveryReliefAtThePlacementTaxPoint(): void
+    {
+        self::scenario()
+            ->given(...[
+                ...self::taxedPlacedFacts(),
+                new OrderLineCredited(
+                    LineId::fromString('line-1'),
+                    self::gbp('40.00'),
+                    [new TaxTotal('VAT', self::gbp('8.00'))],
+                    self::note('note-1'),
+                ),
+                new OrderLineCredited(
+                    LineId::fromString('line-1'),
+                    self::gbp('10.00'),
+                    [new TaxTotal('VAT', self::gbp('2.00'))],
+                    RelievingDocument::refund(RefundId::fromString('ref-1')),
+                ),
+            ])
+            ->thenState(static function (Order $order): void {
+                $position = $order->creditPosition(LineId::fromString('line-1'));
+
+                self::assertTrue($position->credits->order->equals(OrderId::fromString('order-1')));
+                self::assertTrue($position->credits->taxPoint->isEqualTo(Instant::of(1000)));
+                self::assertTrue($position->chargedNet->isEqualTo(self::gbp('100.00')));
+                self::assertTrue($position->creditedNet->isEqualTo(self::gbp('50.00')));
+                self::assertSame('VAT', $position->taxes[0]->code);
+                self::assertTrue($position->taxes[0]->charged->isEqualTo(self::gbp('20.00')));
+                self::assertTrue($position->taxes[0]->credited->isEqualTo(self::gbp('10.00')));
+            });
+    }
+
+    #[Test]
+    public function aCreditBuiltFromAStaleReadOfTheLineIsRefused(): void
+    {
+        // The second note was built from the position read before the first was
+        // recorded; the original counts both, whatever the second was built from.
+        self::scenario()
+            ->given(...[
+                ...self::taxedPlacedFacts(),
+                new OrderLineCredited(
+                    LineId::fromString('line-1'),
+                    self::gbp('40.00'),
+                    [new TaxTotal('VAT', self::gbp('8.00'))],
+                    self::note('note-1'),
+                ),
+            ])
+            ->when(static fn(Order $order) => $order->recordLineCredit(
+                LineId::fromString('line-1'),
+                self::gbp('100.00'),
+                [new TaxTotal('VAT', self::gbp('20.00'))],
+                self::note('note-2'),
+            ))
+            ->thenFailsWith(DomainException::class, 'more than the 60.00 GBP still creditable on it');
+    }
+
+    #[Test]
+    public function aReliefOfMoreTaxThanTheLineHasLeftIsRefused(): void
+    {
+        self::scenario()
+            ->given(...[
+                ...self::taxedPlacedFacts(),
+                new OrderLineCredited(
+                    LineId::fromString('line-1'),
+                    self::gbp('10.00'),
+                    [new TaxTotal('VAT', self::gbp('15.00'))],
+                    RelievingDocument::refund(RefundId::fromString('ref-1')),
+                ),
+            ])
+            ->when(static fn(Order $order) => $order->recordLineCredit(
+                LineId::fromString('line-1'),
+                self::gbp('10.00'),
+                [new TaxTotal('VAT', self::gbp('5.01'))],
+                self::note('note-1'),
+            ))
+            ->thenFailsWith(DomainException::class, 'more than the 5.00 GBP still creditable under it');
+    }
+
+    #[Test]
+    public function aLineOfAnOrderNeverPlacedCannotBeRelieved(): void
+    {
+        self::scenario()
+            ->given(self::drafted(), self::taxedLineAdded('line-1', '120.00', 'VAT', '20.00'))
+            ->when(static fn(Order $order) => $order->recordLineCredit(
+                LineId::fromString('line-1'),
+                self::gbp('10.00'),
+                [],
+                self::note('note-1'),
+            ))
+            ->thenFailsWith(DomainException::class, 'an order that was never placed');
+    }
+
+    #[Test]
+    public function aLineTheOrderNeverHadCannotBeRelieved(): void
+    {
+        self::scenario()
+            ->given(...self::taxedPlacedFacts())
+            ->when(static fn(Order $order) => $order->recordLineCredit(
+                LineId::fromString('line-2'),
+                self::gbp('10.00'),
+                [],
+                self::note('note-1'),
+            ))
+            ->thenFailsWith(DomainException::class, 'order order-1 has no such line');
+    }
+
+    #[Test]
+    public function aCreditLineOfAnEarlierDocumentCannotItselfBeRelieved(): void
+    {
+        self::scenario()
+            ->given(
+                self::drafted(OrderOrigin::CreditNote),
+                self::taxedLineAdded('line-1', '-12.00', 'VAT', '-2.00'),
+                self::placed('0.00'),
+            )
+            ->when(static fn(Order $order) => $order->recordLineCredit(
+                LineId::fromString('line-1'),
+                self::gbp('10.00'),
+                [],
+                self::note('note-1'),
+            ))
+            ->thenFailsWith(DomainException::class, 'it is not a charge');
+    }
+
+    /**
+     * A placed checkout with one line of 120.00, 20.00 of it VAT.
+     *
+     * @return list<object>
+     */
+    private static function taxedPlacedFacts(): array
+    {
+        return [self::drafted(), self::taxedLineAdded('line-1', '120.00', 'VAT', '20.00'), self::placed('120.00')];
+    }
+
+    private static function note(string $id): RelievingDocument
+    {
+        return RelievingDocument::creditNote(OrderId::fromString($id));
     }
 
     private static function creditable(string $credited = '0.00'): CreditableLine

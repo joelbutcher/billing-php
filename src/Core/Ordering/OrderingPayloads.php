@@ -13,6 +13,8 @@ use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\OrderLine;
 use JoelButcher\Billing\Contracts\Ordering\OrderOrigin;
 use JoelButcher\Billing\Contracts\Ordering\OrderTotals;
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocument;
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocumentType;
 use JoelButcher\Billing\Contracts\Ordering\TaxLine;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Ordering\TaxTreatment;
@@ -164,6 +166,26 @@ final class OrderingPayloads
             LineId::fromString(Type\non_empty_string()->coerce($data['line'] ?? null)),
             PayloadValues::instantFrom($data['tax_point'] ?? null),
         );
+    }
+
+    /**
+     * The document that relieved part of a line, as `{type, id}`.
+     *
+     * @return array{type: non-empty-string, id: non-empty-string}
+     */
+    public static function relievingDocument(RelievingDocument $document): array
+    {
+        return ['type' => $document->type->value, 'id' => $document->id];
+    }
+
+    public static function relievingDocumentFrom(mixed $payload): RelievingDocument
+    {
+        $shape = Type\shape([
+            'type' => Type\non_empty_string(),
+            'id' => Type\non_empty_string(),
+        ])->coerce($payload);
+
+        return new RelievingDocument(RelievingDocumentType::from($shape['type']), $shape['id']);
     }
 
     /**

@@ -6,9 +6,12 @@ namespace JoelButcher\Billing\Core\Process;
 
 use Brick\DateTime\Duration;
 use Brick\DateTime\Instant;
+use Brick\Money\Money;
 use DomainException;
 use EventSauce\EventSourcing\Message;
 use JoelButcher\Billing\Contracts\Allocation\AllocationId;
+use JoelButcher\Billing\Contracts\Allocation\FundingCapacity;
+use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Payments\PaymentId;
 use JoelButcher\Billing\Contracts\Process\DeadlineFired;
@@ -26,12 +29,17 @@ use JoelButcher\Billing\Contracts\Refunds\RefundDestination;
 use JoelButcher\Billing\Contracts\Refunds\RefundId;
 use JoelButcher\Billing\Contracts\Shared\DeadlineId;
 use JoelButcher\Billing\Contracts\Shared\MessageHeaders;
+use JoelButcher\Billing\Core\Allocation\Command\AllocateFunding;
+use JoelButcher\Billing\Core\Allocation\Event\AllocationOverpaymentDetected;
+use JoelButcher\Billing\Core\Allocation\Event\AllocationRecorded;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationReversed;
 use JoelButcher\Billing\Core\Payments\Event\PaymentInitiated;
 use JoelButcher\Billing\Core\Process\Notification\RefundOutcomeOverdue;
+use JoelButcher\Billing\Core\Process\Notification\RefundReversalSettled;
 use JoelButcher\Billing\Core\Process\Notification\RefundSettled;
 use JoelButcher\Billing\Core\Refunds\Event\RefundFailed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundRequested;
+use JoelButcher\Billing\Core\Refunds\Event\RefundReversed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSucceeded;
 use LogicException;
 use Psl\Iter;
@@ -53,6 +61,13 @@ use function Superscript\Monads\Option\None;
  * consumer; the saga concludes nothing on its own. On the balance route nothing in the core moves
  * a refund out of `Requested`: your code credits the balance and then calls `succeed()` or
  * `fail()` on the refund itself, and the window is what notices if it never does.
+ *
+ * A provider can also fail a refund after it succeeded (`billing.refund.reversed`). The money is
+ * back with the merchant, so once the refund's own allocation reversal has settled the saga
+ * offers what it took out back to the order with a caused `AllocateFunding`, and raises
+ * {@see RefundReversalSettled} when the stream has accounted for it. A reversal that arrives
+ * before then is remembered and acted on as soon as the refund settles. If the order was paid
+ * another way in the meantime, the stream records the surplus as an overpayment.
  *
  * It never completes. A charge can be refunded again for as long as any of it remains
  * refundable, and the record of refunds already seen is what makes redelivery safe.
@@ -97,6 +112,9 @@ final class RefundProcess implements ProcessManager
             RefundFailed::class => MessageHeaders::CORRELATION_ID,
             AllocationReversed::class => MessageHeaders::CORRELATION_ID,
             DeadlineFired::class => MessageHeaders::CORRELATION_ID,
+            RefundReversed::class => MessageHeaders::CORRELATION_ID,
+            AllocationRecorded::class => MessageHeaders::CORRELATION_ID,
+            AllocationOverpaymentDetected::class => MessageHeaders::CORRELATION_ID,
         ];
     }
 
@@ -125,7 +143,10 @@ final class RefundProcess implements ProcessManager
             $payload instanceof RefundSucceeded
             || $payload instanceof RefundFailed
             || $payload instanceof AllocationReversed
-            || $payload instanceof DeadlineFired;
+            || $payload instanceof DeadlineFired
+            || $payload instanceof RefundReversed
+            || $payload instanceof AllocationRecorded
+            || $payload instanceof AllocationOverpaymentDetected;
 
         return $broadcast ? ProcessRoute::everyScopeInWorkflow() : ProcessRoute::none();
     }
@@ -194,6 +215,10 @@ final class RefundProcess implements ProcessManager
             $this->acknowledge($input, $payload);
         } elseif ($payload instanceof DeadlineFired) {
             $this->escalate($input, $payload);
+        } elseif ($payload instanceof RefundReversed) {
+            $this->providerReversed($input, $payload);
+        } elseif ($payload instanceof AllocationRecorded || $payload instanceof AllocationOverpaymentDetected) {
+            $this->acknowledgeRestoration($input, $payload);
         }
     }
 
@@ -391,6 +416,7 @@ final class RefundProcess implements ProcessManager
             $settled = $refund->nothingToReverse($refund->requested, $paidOutAt);
             $this->state = $this->state->with($settled);
             $this->announceSettlement($settled);
+            $this->restoreIfReversed($settled);
 
             return $target;
         }
@@ -512,6 +538,144 @@ final class RefundProcess implements ProcessManager
         ));
         $this->state = $this->state->with($accounted);
         $this->announceSettlement($accounted);
+        $this->restoreIfReversed($accounted);
+    }
+
+    /**
+     * The provider failed a refund it had reported as succeeded, so the money is back with the
+     * merchant. Remembered on the refund, and acted on now if its allocation reversal has
+     * settled; otherwise {@see self::restoreIfReversed()} acts on it when it does. A redelivered
+     * reversal changes nothing.
+     */
+    private function providerReversed(ProcessInput $input, RefundReversed $reversed): void
+    {
+        $refund = $this->addressedRefund($input);
+
+        if ($refund === null || $refund->isReversedByProvider()) {
+            return;
+        }
+
+        $remembered = $refund->reversedByProvider($reversed->reversedAt);
+        $this->state = $this->state->with($remembered);
+        $this->restoreIfReversed($remembered);
+    }
+
+    /**
+     * Give back what a provider-reversed refund took out of the allocation, once its own reversal
+     * has settled.
+     *
+     * The amount is what this saga reversed, not what was refunded: a refund whose reversal found
+     * less allocated took out less, and puts back only that. One that took out nothing is reversed
+     * at once. The offer is caused, so its facts can be told apart from the original capture's,
+     * which come from the same source to the same obligation; and the causation is derived from the
+     * refund alone, so it is the same whichever message commands it.
+     */
+    private function restoreIfReversed(PendingRefund $refund): void
+    {
+        if (!$refund->awaitsRestoration()) {
+            return;
+        }
+
+        $amount = $refund->reversed->expect('a settled refund records what it reversed');
+
+        if (!$amount->isPositive()) {
+            $this->state = $this->state->with($refund->reversedWithNothingToRestore());
+            $this->announceReversal($refund, $amount, $amount);
+
+            return;
+        }
+
+        $payment = $this->state->payment->expect('a settled refund was reversed against a known payment');
+        $order = $this->state->order->expect('a started process always knows its order');
+        $allocation = $refund->allocation->expect('a refund that reversed something knows its stream');
+
+        $this->reaction = $this->reaction()->withCausedCommand(
+            $allocation,
+            new AllocateFunding(
+                $allocation,
+                CapturedPaymentSource::of($payment),
+                $amount,
+                FundingCapacity::exactly($amount),
+            ),
+            self::restorationCausation($refund),
+        );
+        $this->state = $this->state->with($refund->restoring(PendingMovement::of(
+            $order,
+            ObligationRef::forOrder($order),
+            $amount,
+        )));
+    }
+
+    /**
+     * What the stream did with a restoration: recorded against the order, or spilled as an
+     * overpayment because the order no longer had room. Gated on the stream the refund reversed,
+     * this payment as the source and the restoration's own causation, so the original capture's
+     * facts and anyone else's fold nothing. Each fact counts once.
+     */
+    private function acknowledgeRestoration(
+        ProcessInput $input,
+        AllocationRecorded|AllocationOverpaymentDetected $fact,
+    ): void {
+        $stream = $input->message->aggregateRootId();
+        $payment = $this->state->payment->unwrapOr(null);
+
+        if (
+            !$stream instanceof AllocationId
+            || !$payment instanceof PaymentId
+            || !$fact->source->equals(CapturedPaymentSource::of($payment))
+        ) {
+            return;
+        }
+
+        $causation = self::causationOf($input);
+
+        $candidate = Iter\search(
+            $this->state->refunds,
+            static fn(PendingRefund $candidate): bool => (
+                $candidate->isRestoring()
+                && self::restorationCausation($candidate) === $causation
+                && $candidate->allocation->isSomeAnd(static fn(AllocationId $held): bool => $held->equals($stream))
+            ),
+        );
+
+        if ($candidate === null) {
+            return;
+        }
+
+        $event = $input->eventId();
+        $accounted = $candidate->accountRestoration(static fn(PendingMovement $movement): PendingMovement => $fact
+            instanceof AllocationRecorded
+                ? $movement->record($event, $fact->obligation, $fact->amount)
+                : $movement->spill($event, $fact->excess));
+        $this->state = $this->state->with($accounted);
+
+        if ($accounted->isReversed()) {
+            $restoration = $accounted->restoration->expect('a restored refund holds its restoration');
+            $this->announceReversal($accounted, $restoration->recorded, $restoration->excess);
+        }
+    }
+
+    /**
+     * The identity a refund's restoration facts must carry back. One refund, one restoration.
+     *
+     * @return non-empty-string
+     */
+    private static function restorationCausation(PendingRefund $refund): string
+    {
+        return "{$refund->refund->value}#refund-restoration";
+    }
+
+    private function announceReversal(PendingRefund $refund, Money $restored, Money $excess): void
+    {
+        $this->reaction = $this->reaction()->withNotification(
+            new RefundReversalSettled(
+                $refund->refund,
+                $this->state->order->expect('a started process always knows its order'),
+                $restored,
+                $excess,
+                $refund->reversedAt->expect('a reversed refund records when the provider reversed it'),
+            ),
+        );
     }
 
     /**

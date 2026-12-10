@@ -25,4 +25,14 @@ enum RefundOutcome: string
 
     /** The gateway refused it, so no money moved and nothing was reversed. */
     case Failed = 'failed';
+
+    /**
+     * The provider reversed the refund after it settled, so the money is back with the
+     * merchant, and what the refund took out of the allocation is being offered back,
+     * unacknowledged.
+     */
+    case Restoring = 'restoring';
+
+    /** The provider reversed the refund and the restored allocation has been accounted for. */
+    case Reversed = 'reversed';
 }

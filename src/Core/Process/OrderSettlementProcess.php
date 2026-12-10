@@ -37,6 +37,7 @@ use JoelButcher\Billing\Contracts\Process\ShortfallClaim;
 use JoelButcher\Billing\Contracts\Shared\DeadlineId;
 use JoelButcher\Billing\Contracts\Shared\MessageHeaders;
 use JoelButcher\Billing\Core\Allocation\Command\AllocateFunding;
+use JoelButcher\Billing\Core\Allocation\Command\CloseAllocation;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOverpaymentDetected;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationRecorded;
 use JoelButcher\Billing\Core\CustomerBalance\Command\ApplyBalanceToOrder;
@@ -114,7 +115,9 @@ use function Superscript\Monads\Option\Some;
  * The process completes once the order can never need money again (`billing.order.completed`,
  * `billing.order.marked_refunded`, `billing.order.marked_partially_refunded`, `billing.order.expired`,
  * `billing.order.cancelled`, or a placement at zero) and nothing it took on is still unaccounted for. An
- * order you expire or cancel yourself closes it just as the saga's own expiry does. A refund
+ * order you expire or cancel yourself closes it just as the saga's own expiry does. An expiry or
+ * cancellation also closes the order's allocation with `CloseAllocation`, so money that still
+ * reaches the order is recorded as an overpayment. A refund
  * never reopens collection: it produces no fall-back, and marking the order refunded completes
  * the process.
  */
@@ -251,6 +254,13 @@ final class OrderSettlementProcess implements ProcessManager
             return Some(FactRequest::outstanding($order));
         }
 
+        // An ending closes the order's allocation, and a process that has offered nothing yet
+        // does not know which stream that is. Asked ahead of an owed draw: the ending drops the
+        // draw, and the balance answer could not name the stream.
+        if ($this->mustFindTheStreamToClose($message, $order)) {
+            return Some(FactRequest::outstanding($order));
+        }
+
         if ($payload instanceof OrderPlaced || $this->state->drawOwed) {
             return Some(FactRequest::availableBalance($order));
         }
@@ -270,7 +280,7 @@ final class OrderSettlementProcess implements ProcessManager
         // for another would move money against the wrong figure.
         $asked = $this->requires($input->message);
 
-        $this->fold($input);
+        $this->fold($input, $asked);
 
         // Whatever is still held goes out on the first message that can name a stream for
         // it, whether or not that message brought money of its own. The prerequisite a held
@@ -287,8 +297,10 @@ final class OrderSettlementProcess implements ProcessManager
     /**
      * One arm per subscribed payload, and the arms are mutually exclusive — each payload is
      * exactly one of these types — so the chain is a dispatch, not a sequence of checks.
+     *
+     * @param Option<FactRequest> $asked
      */
-    private function fold(ProcessInput $input): void
+    private function fold(ProcessInput $input, Option $asked): void
     {
         $payload = $input->message->payload();
 
@@ -298,12 +310,14 @@ final class OrderSettlementProcess implements ProcessManager
             if ($this->addressedOrder($input) !== null) {
                 $this->settle();
             }
+        } elseif ($payload instanceof OrderExpired || $payload instanceof OrderCancelled) {
+            if ($this->addressedOrder($input) !== null) {
+                $this->end($input, $asked);
+            }
         } elseif (
             $payload instanceof OrderCompleted
             || $payload instanceof OrderMarkedRefunded
             || $payload instanceof OrderMarkedPartiallyRefunded
-            || $payload instanceof OrderExpired
-            || $payload instanceof OrderCancelled
         ) {
             if ($this->addressedOrder($input) !== null) {
                 $this->close();
@@ -1029,7 +1043,7 @@ final class OrderSettlementProcess implements ProcessManager
 
     /**
      * The order is final and can never need money again: completed, refunded, expired or
-     * cancelled. Any deadline still held is stood down, which matters when this event is handled
+     * cancelled ({@see self::end()} closes the allocation of the last two first). Any deadline still held is stood down, which matters when this event is handled
      * before `billing.order.marked_paid`, or when you cancel an order still being collected. An expiry
      * this process commanded itself arrives here too, and is what closes the process.
      */
@@ -1041,6 +1055,55 @@ final class OrderSettlementProcess implements ProcessManager
 
         $this->standDownDeadline();
         $this->state = $this->state->completed();
+    }
+
+    /**
+     * The order was cancelled or expired, so it can never be paid. Its allocation is closed, so
+     * money that still reaches it (a late collection, a settlement already in flight, money this
+     * process still holds) is recorded as an overpayment rather than paying an order that no
+     * longer exists. Then the process closes as for any final order.
+     *
+     * The stream is the one this process has offered to, or the one the read side names for the
+     * order; your `ObligationTargetResolver` must keep answering for an ended order. The process
+     * does not wait for `billing.allocation.closed`: closing moves no money and is never refused.
+     * A completed or refunded order's allocation stays open, because a reversed refund restores
+     * funding into it.
+     *
+     * A repeated ending on a process already final commands nothing.
+     *
+     * @param Option<FactRequest> $asked
+     */
+    private function end(ProcessInput $input, Option $asked): void
+    {
+        if (!$this->state->isStarted() || $this->state->isSettled()) {
+            return;
+        }
+
+        $stream = $this->state->allocation->unwrapOr(null) ?? $this->obligation($input, $asked)?->allocation;
+
+        if ($stream instanceof AllocationId) {
+            $this->reaction = $this->reaction()->withCommand($stream, new CloseAllocation($stream));
+        }
+
+        $this->close();
+    }
+
+    /**
+     * True for this order's own cancellation or expiry while this process is still live and has
+     * not yet learned which allocation stream is the order's.
+     */
+    private function mustFindTheStreamToClose(Message $message, OrderId $order): bool
+    {
+        $payload = $message->payload();
+        $stream = $message->aggregateRootId();
+
+        return (
+            ($payload instanceof OrderExpired || $payload instanceof OrderCancelled)
+            && $stream instanceof OrderId
+            && $stream->equals($order)
+            && !$this->state->isSettled()
+            && $this->state->allocation->isNone()
+        );
     }
 
     /**

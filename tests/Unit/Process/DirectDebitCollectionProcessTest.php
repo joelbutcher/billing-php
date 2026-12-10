@@ -39,6 +39,7 @@ use JoelButcher\Billing\Core\Payments\Event\PaymentInitiated;
 use JoelButcher\Billing\Core\Payments\Event\PaymentSubmitted;
 use JoelButcher\Billing\Core\Process\CapturedPaymentSource;
 use JoelButcher\Billing\Core\Process\DirectDebitCollectionProcess;
+use JoelButcher\Billing\Core\Process\Notification\CollectionUnallocated;
 use JoelButcher\Billing\Core\Process\Notification\DirectDebitConfirmationOverdue;
 use JoelButcher\Billing\Core\Process\Notification\FallbackPaymentMethodRequested;
 use JoelButcher\Billing\Tests\Unit\Process\Fixtures\Delivery;
@@ -55,6 +56,7 @@ use function Superscript\Monads\Option\Some;
 #[CoversClass(DirectDebitCollectionProcess::class)]
 #[CoversClass(PaymentCollectionState::class)]
 #[CoversClass(DirectDebitConfirmationOverdue::class)]
+#[CoversClass(CollectionUnallocated::class)]
 final class DirectDebitCollectionProcessTest extends TestCase
 {
     private const int SUBMITTED_AT = Delivery::DEFAULT_RECORDED_AT;
@@ -251,8 +253,40 @@ final class DirectDebitCollectionProcessTest extends TestCase
             ),
         ));
 
-        self::assertTrue($process->reaction()->isEmpty());
+        self::assertSame([], $process->reaction()->commands());
+        self::assertCount(1, $process->reaction()->notifications());
         self::assertTrue($process->state()->collected->isNone());
+    }
+
+    #[Test]
+    public function a_confirmation_the_read_side_cannot_place_is_raised_rather_than_dropped(): void
+    {
+        $process = self::submitted();
+        $confirmedAt = Instant::of(self::SUBMITTED_AT + 86_400);
+
+        $process->handle(self::deliver(self::confirmed(), 'evt-confirmed', recordedAt: $confirmedAt));
+
+        self::assertSame([], $process->reaction()->commands());
+        self::assertSame([], $process->reaction()->deadlines());
+        self::assertEquals(
+            [
+                new CollectionUnallocated(
+                    PaymentId::fromString(self::PAYMENT),
+                    OrderId::fromString(self::ORDER),
+                    Money::of('100.00', 'GBP'),
+                    $confirmedAt,
+                ),
+            ],
+            $process->reaction()->notifications(),
+        );
+        // Still collecting, so a redelivery the read side can answer is still allocated.
+        self::assertSame(PaymentCollectionPhase::Collecting, $process->state()->phase);
+        self::assertTrue($process->state()->collected->isNone());
+
+        self::confirm($process);
+
+        self::assertCount(1, $process->reaction()->commands());
+        self::assertSame([], $process->reaction()->notifications());
     }
 
     #[Test]

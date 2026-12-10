@@ -21,6 +21,7 @@ use JoelButcher\Billing\Contracts\Ordering\OrderTotals;
 use JoelButcher\Billing\Contracts\Payments\MethodFamily;
 use JoelButcher\Billing\Contracts\Payments\PaymentId;
 use JoelButcher\Billing\Contracts\Ports\Gateway\GatewayError;
+use JoelButcher\Billing\Contracts\Process\AddressedCommand;
 use JoelButcher\Billing\Contracts\Process\AvailableBalance;
 use JoelButcher\Billing\Contracts\Process\CancelDeadline;
 use JoelButcher\Billing\Contracts\Process\DeadlineFired;
@@ -39,6 +40,7 @@ use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\MessageHeaders;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Allocation\Command\AllocateFunding;
+use JoelButcher\Billing\Core\Allocation\Command\CloseAllocation;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOverpaymentDetected;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationRecorded;
 use JoelButcher\Billing\Core\CustomerBalance\Command\ApplyBalanceToOrder;
@@ -349,6 +351,7 @@ final class OrderSettlementProcessTest extends TestCase
         ?object $payload = null,
         string $eventId = 'evt-final',
         ?OrderId $stream = null,
+        ?ProcessFacts $facts = null,
     ): void {
         $process->handle(Delivery::of(
             self::TYPE,
@@ -356,6 +359,7 @@ final class OrderSettlementProcessTest extends TestCase
             $eventId,
             $stream ?? self::order(),
             self::ORDER,
+            $facts,
         ));
     }
 
@@ -2966,6 +2970,183 @@ final class OrderSettlementProcessTest extends TestCase
         self::assertTrue($process->reaction()->deadlines()[0]->id()->equals($deadline));
         self::assertSame([], $process->reaction()->commands());
         self::assertTrue($process->isComplete());
+    }
+
+    /**
+     * @return iterable<non-empty-string, array{object}>
+     */
+    public static function endingOrderEvents(): iterable
+    {
+        yield 'expired' => [new OrderExpired(Instant::of(self::PLACED_AT + self::WINDOW_SECONDS))];
+        yield 'cancelled' => [new OrderCancelled()];
+    }
+
+    /**
+     * @return iterable<non-empty-string, array{object}>
+     */
+    public static function nonEndingFinalOrderEvents(): iterable
+    {
+        yield 'completed' => [new OrderCompleted()];
+        yield 'refunded' => [new OrderMarkedRefunded(Money::of(self::DUE, 'GBP'))];
+        yield 'partially refunded' => [new OrderMarkedPartiallyRefunded(Money::of('20.00', 'GBP'))];
+    }
+
+    /** A process that has offered a capture to `alloc-order-1` and is still waiting on it. */
+    private static function offering(): OrderSettlementProcess
+    {
+        $process = self::charging();
+        self::captured($process, '80.00');
+
+        return $process;
+    }
+
+    /**
+     * @return list<object>
+     */
+    private static function commandsOf(OrderSettlementProcess $process): array
+    {
+        return Vec\map($process->reaction()->commands(), static fn(AddressedCommand $c): object => $c->command);
+    }
+
+    #[Test]
+    #[DataProvider('endingOrderEvents')]
+    public function anEndedOrderClosesTheAllocationItWasOffered(object $payload): void
+    {
+        $process = self::offering();
+
+        self::finalised($process, $payload);
+
+        $commands = $process->reaction()->commands();
+        self::assertCount(1, $commands);
+        self::assertEquals(new CloseAllocation(AllocationId::fromString('alloc-order-1')), $commands[0]->command);
+        self::assertSame('alloc-order-1', $commands[0]->target->toString());
+        self::assertSame(SettlementPhase::Complete, $process->state()->phase);
+    }
+
+    #[Test]
+    #[DataProvider('endingOrderEvents')]
+    public function anOrderEndedBeforeAnyOfferAsksWhichStreamToClose(object $payload): void
+    {
+        $process = self::collecting();
+        $message = Delivery::of(self::TYPE, $payload, 'evt-final', self::order(), self::ORDER)->message;
+
+        $request = $process->requires($message)->expect('an ending asks which stream to close');
+        self::assertSame(FactKind::Outstanding, $request->kind);
+
+        self::finalised($process, $payload, facts: self::obligation());
+
+        self::assertEquals(
+            [new CloseAllocation(AllocationId::fromString('alloc-order-1'))],
+            self::commandsOf($process),
+        );
+    }
+
+    #[Test]
+    public function anOrderCancelledWhileItsDrawIsOwedAsksForTheStreamNotTheBalance(): void
+    {
+        $process = self::process();
+        self::placedWith($process, null);
+        self::assertTrue($process->state()->drawOwed);
+
+        $request = $process
+            ->requires(Delivery::of(self::TYPE, new OrderCancelled(), 'evt-final', self::order(), self::ORDER)->message)
+            ->expect('an ending asks which stream to close');
+
+        self::assertSame(FactKind::Outstanding, $request->kind);
+    }
+
+    #[Test]
+    public function anEndingAsksNothingOnceTheStreamIsKnown(): void
+    {
+        $process = self::offering();
+        self::recorded($process, CapturedPaymentSource::of(self::payment()), '80.00');
+
+        self::assertTrue(
+            $process
+                ->requires(Delivery::of(self::TYPE, new OrderCancelled(), 'evt-f', self::order(), self::ORDER)->message)
+                ->isNone(),
+        );
+    }
+
+    #[Test]
+    public function anotherOrdersEndingAsksNothing(): void
+    {
+        self::assertTrue(
+            self::collecting()
+                ->requires(Delivery::of(
+                    self::TYPE,
+                    new OrderCancelled(),
+                    'evt-f',
+                    OrderId::fromString('order-2'),
+                    self::ORDER,
+                )->message)
+                ->isNone(),
+        );
+    }
+
+    #[Test]
+    public function anEndingTheReadSideCannotPlaceClosesNothingButStillCompletes(): void
+    {
+        $process = self::collecting();
+
+        self::finalised($process, new OrderCancelled());
+
+        self::assertSame([], $process->reaction()->commands());
+        self::assertTrue($process->isComplete());
+    }
+
+    #[Test]
+    public function fundingHeldWhenTheOrderIsCancelledIsOfferedAfterTheClose(): void
+    {
+        // Captured before the read side could name the stream, so the money is still held.
+        $process = self::charging();
+        self::captured($process, '80.00', facts: ProcessFacts::none());
+        self::assertNotSame([], $process->state()->awaiting);
+
+        self::finalised($process, new OrderCancelled(), facts: self::obligation());
+
+        $commands = self::commandsOf($process);
+        self::assertCount(2, $commands);
+        self::assertInstanceOf(CloseAllocation::class, $commands[0]);
+        self::assertInstanceOf(AllocateFunding::class, $commands[1]);
+    }
+
+    #[Test]
+    public function aRedeliveredCancellationClosesNothingAgain(): void
+    {
+        $process = self::offering();
+        self::finalised($process, new OrderCancelled());
+        self::assertFalse($process->isComplete(), 'the capture has not been acknowledged');
+
+        self::finalised($process, new OrderCancelled(), eventId: 'evt-final-again');
+
+        self::assertTrue($process->reaction()->isEmpty());
+    }
+
+    #[Test]
+    #[DataProvider('nonEndingFinalOrderEvents')]
+    public function aCompletedOrRefundedOrderLeavesItsAllocationOpen(object $payload): void
+    {
+        $process = self::offering();
+
+        self::finalised($process, $payload, facts: self::obligation());
+
+        self::assertSame([], $process->reaction()->commands());
+        self::assertTrue(
+            $process
+                ->requires(Delivery::of(self::TYPE, $payload, 'evt-f2', self::order(), self::ORDER)->message)
+                ->isNone(),
+        );
+    }
+
+    #[Test]
+    public function anEndingBeforePlacementClosesNothing(): void
+    {
+        $process = self::process();
+
+        self::finalised($process, new OrderCancelled(), facts: self::obligation());
+
+        self::assertTrue($process->reaction()->isEmpty());
     }
 
     #[Test]

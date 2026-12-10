@@ -502,26 +502,23 @@ Feature: Process managers coordinate across contexts
     When the order is completed
     Then the settlement process is complete
 
-  # Scenarios tagged @gap describe what the core should do and does not do yet. The default
-  # run leaves them out; `composer test:gaps` runs them, and each fails on its business
-  # assertion until the behaviour is built.
-
-  @gap
   Scenario: A collection that confirms after its order was cancelled is not allocated to it
     A direct debit settles days after it is submitted, so the order can be cancelled while
-    its collection is still with the scheme. When the collection then confirms, the money
-    has arrived and must be accounted for, but not as payment of an order that no longer
-    exists. The core has no way to tell yet: the collection saga does not follow the
-    order's end, so it still allocates the money, and the order can never be marked paid.
-    A proposed collection saga stops allocating once the order has ended and raises the
-    money as a fact for the consumer to give back or credit.
+    its collection is still with the scheme. Cancelling the order closes its allocation, so
+    when the collection then confirms, the money is recorded as an overpayment for you to
+    give back or credit, rather than as payment of an order that no longer exists.
 
     Given an order of "900.00" GBP awaiting payment
     And a direct debit collection of "900.00" GBP submitted for that order
     When the order is cancelled
     And the scheme confirms the collection
     Then the order's allocation has "900.00" GBP remaining
+    And an overpayment of "900.00" GBP is detected
     And the collected order state is "cancelled"
+
+  # Scenarios tagged @gap describe what the core should do and does not do yet. The default
+  # run leaves them out; `composer test:gaps` runs them, and each fails on its business
+  # assertion until the behaviour is built.
 
   @gap
   Scenario: An order paid by a deposit and an advance is refunded once both are given back

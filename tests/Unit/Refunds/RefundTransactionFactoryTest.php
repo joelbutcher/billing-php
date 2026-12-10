@@ -10,6 +10,7 @@ use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToBalance;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Refunds\RefundDestination;
@@ -133,5 +134,43 @@ final class RefundTransactionFactoryTest extends TestCase
         self::assertTrue($transaction->externalRef->equals($this->charge()));
         self::assertSame(ProvenanceType::Refund, $transaction->provenance->type);
         self::assertSame('refund-1', $transaction->provenance->reference);
+    }
+
+    #[Test]
+    public function aReversedRefundTakesTheRefundBackOutWithTheTaxItRelieved(): void
+    {
+        $vat = [new TaxTotal('VAT', Money::of('7.00', 'GBP'))];
+
+        $transaction = RefundTransactionFactory::forReversedRefund(
+            RefundId::fromString('refund-1'),
+            $this->charge(),
+            Money::of('42.00', 'GBP'),
+            TransactionId::fromString('txn-r'),
+            Instant::of(1_750_000_000),
+            $vat,
+        );
+
+        self::assertTrue($transaction->id->equals(TransactionId::fromString('txn-r')));
+        self::assertInstanceOf(RefundReversal::class, $transaction->type);
+        self::assertTrue($transaction->money->isEqualTo(Money::of('42.00', 'GBP')));
+        self::assertTrue($transaction->externalRef->equals($this->charge()));
+        self::assertSame(ProvenanceType::Refund, $transaction->provenance->type);
+        self::assertSame('refund-1', $transaction->provenance->reference);
+        self::assertTrue($transaction->occurredAt->isEqualTo(Instant::of(1_750_000_000)));
+        self::assertEquals($vat, $transaction->taxes);
+    }
+
+    #[Test]
+    public function aReversedRefundThatStatedNoTaxCarriesNone(): void
+    {
+        $transaction = RefundTransactionFactory::forReversedRefund(
+            RefundId::fromString('refund-1'),
+            $this->charge(),
+            Money::of('42.00', 'GBP'),
+            TransactionId::fromString('txn-r'),
+            Instant::of(1_750_000_000),
+        );
+
+        self::assertSame([], $transaction->taxes);
     }
 }

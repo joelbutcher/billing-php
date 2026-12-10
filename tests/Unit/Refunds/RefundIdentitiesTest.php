@@ -51,14 +51,16 @@ final class RefundIdentitiesTest extends TestCase
         self::assertSame('submitted_to_gateway', RefundState::SubmittedToGateway->value);
         self::assertSame('succeeded', RefundState::Succeeded->value);
         self::assertSame('failed', RefundState::Failed->value);
-        self::assertCount(4, RefundState::cases());
+        self::assertSame('reversed', RefundState::Reversed->value);
+        self::assertCount(5, RefundState::cases());
     }
 
     #[Test]
     public function refundStateKnowsWhichStatesAreTerminal(): void
     {
-        self::assertTrue(RefundState::Succeeded->isTerminal());
+        self::assertFalse(RefundState::Succeeded->isTerminal());
         self::assertTrue(RefundState::Failed->isTerminal());
+        self::assertTrue(RefundState::Reversed->isTerminal());
         self::assertFalse(RefundState::Requested->isTerminal());
         self::assertFalse(RefundState::SubmittedToGateway->isTerminal());
     }

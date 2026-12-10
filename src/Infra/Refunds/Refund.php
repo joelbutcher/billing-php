@@ -24,6 +24,7 @@ use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Core\Refunds\Command\RequestRefund;
 use JoelButcher\Billing\Core\Refunds\Event\RefundFailed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundRequested;
+use JoelButcher\Billing\Core\Refunds\Event\RefundReversed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSubmittedToGateway;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSucceeded;
 use JoelButcher\Billing\Core\Refunds\RefundLifecycle;
@@ -79,6 +80,10 @@ final class Refund implements RefundAggregateRoot
     private ?TransactionId $transactionId = null;
 
     private ?Instant $occurredAt = null;
+
+    private ?TransactionId $reversalId = null;
+
+    private ?Instant $reversedAt = null;
 
     /**
      * @return Result<self, RefundRejection>
@@ -170,6 +175,13 @@ final class Refund implements RefundAggregateRoot
         $this->recordThat(new RefundFailed($error, $failedAt));
     }
 
+    public function reverse(GatewayError $error, TransactionId $transactionId, Instant $reversedAt): void
+    {
+        $this->transitionTo(RefundState::Reversed, 'reverse');
+
+        $this->recordThat(new RefundReversed($transactionId, $error, $reversedAt));
+    }
+
     public function state(): RefundState
     {
         return $this->state;
@@ -177,7 +189,7 @@ final class Refund implements RefundAggregateRoot
 
     public function producedTransaction(): Option
     {
-        if ($this->state !== RefundState::Succeeded) {
+        if ($this->state !== RefundState::Succeeded && $this->state !== RefundState::Reversed) {
             return None();
         }
 
@@ -192,6 +204,22 @@ final class Refund implements RefundAggregateRoot
             $this->amount,
             $this->transactionId,
             $this->occurredAt,
+            $this->taxes,
+        ));
+    }
+
+    public function reversalTransaction(): Option
+    {
+        if ($this->reversalId === null || $this->reversedAt === null) {
+            return None();
+        }
+
+        return Some(RefundTransactionFactory::forReversedRefund(
+            $this->aggregateRootId(),
+            $this->charge->chargeReference,
+            $this->amount,
+            $this->reversalId,
+            $this->reversedAt,
             $this->taxes,
         ));
     }
@@ -239,5 +267,12 @@ final class Refund implements RefundAggregateRoot
     protected function applyRefundFailed(RefundFailed $event): void
     {
         $this->state = RefundState::Failed;
+    }
+
+    protected function applyRefundReversed(RefundReversed $event): void
+    {
+        $this->state = RefundState::Reversed;
+        $this->reversalId = $event->transactionId;
+        $this->reversedAt = $event->reversedAt;
     }
 }

@@ -20,6 +20,7 @@ use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Refunds\Event\RefundFailed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundRequested;
+use JoelButcher\Billing\Core\Refunds\Event\RefundReversed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSubmittedToGateway;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSucceeded;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -33,6 +34,7 @@ use function Superscript\Monads\Option\Some;
 #[CoversClass(RefundSubmittedToGateway::class)]
 #[CoversClass(RefundSucceeded::class)]
 #[CoversClass(RefundFailed::class)]
+#[CoversClass(RefundReversed::class)]
 final class RefundEventsTest extends TestCase
 {
     private function charge(string $id = 'ch_1'): ExternalRef
@@ -201,5 +203,27 @@ final class RefundEventsTest extends TestCase
         self::assertTrue($restored->error->provider->equals(Provider::fromString('stripe')));
         self::assertSame('charge_already_refunded', $restored->error->providerCode->expect('a provider code'));
         self::assertTrue($restored->failedAt->isEqualTo(Instant::of(1_750_000_000)));
+    }
+
+    #[Test]
+    public function refundReversedExposesAndRoundTripsItsPayload(): void
+    {
+        $error = new GatewayError(
+            Provider::fromString('stripe'),
+            'card_closed',
+            'The card is closed.',
+            false,
+            Some(Type\non_empty_string()->coerce('account_closed')),
+        );
+        $event = new RefundReversed(TransactionId::fromString('txn-9'), $error, Instant::of(1_750_000_000));
+
+        self::assertSame(['transaction_id', 'error', 'reversed_at'], array_keys($event->toPayload()));
+
+        $restored = RefundReversed::fromPayload($event->toPayload());
+
+        self::assertTrue($restored->transactionId->equals(TransactionId::fromString('txn-9')));
+        self::assertSame('card_closed', $restored->error->code);
+        self::assertSame('account_closed', $restored->error->providerCode->expect('a provider code'));
+        self::assertTrue($restored->reversedAt->isEqualTo(Instant::of(1_750_000_000)));
     }
 }

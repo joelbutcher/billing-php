@@ -3,7 +3,7 @@
 Every event the core records is stored under a short, readable name such as `billing.order.placed`.
 That name is what goes into your event store, not the PHP class name. Every name starts with
 `billing.`, so the core's events never collide with your own in a shared event store. This page
-lists all 85 of them, grouped by bounded context.
+lists all 86 of them, grouped by bounded context.
 
 **These names are frozen from `v0.1.0`.** They are storage identifiers: once a stream holds
 `billing.payment.captured`, every future version of the package has to read it back as the same event.
@@ -134,6 +134,7 @@ See the [Refunds guide](../guides/refunds.md).
 | `billing.refund.submitted_to_gateway` | `RefundSubmittedToGateway` | `submitToGateway()` when the provider acknowledges the refund instruction and issues its reference, or `succeedFromGateway()` from `requested` when the provider reports success before any acknowledgement was recorded. |
 | `billing.refund.succeeded` | `RefundSucceeded` | `succeed()` or `succeedFromGateway()` when the money has gone back to the payer. The only refund outcome that produces a ledger transaction. |
 | `billing.refund.failed` | `RefundFailed` | `fail()` when the provider declines or cannot process the refund. No money moves. |
+| `billing.refund.reversed` | `RefundReversed` | `reverse()` when the provider fails a gateway refund it had reported as succeeded. The money is back with the merchant; produces a `refund_reversal` transaction. Keys `transaction_id`, `error`, `reversed_at`. |
 
 ## Allocation
 

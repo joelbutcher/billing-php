@@ -180,8 +180,8 @@ final class StoredClassNamesTest extends TestCase
         );
 
         self::assertSame([...$events, ...IdentifierNames::MAP, ...AggregateRootNames::MAP], BillingClassNames::map());
-        self::assertCount(85, $events, 'docs/reference/event-names.md documents 85 events.');
-        self::assertCount(85 + 10 + 10, Dict\unique(BillingClassNames::map()), 'No two classes share a stored name.');
+        self::assertCount(86, $events, 'docs/reference/event-names.md documents 86 events.');
+        self::assertCount(86 + 10 + 10, Dict\unique(BillingClassNames::map()), 'No two classes share a stored name.');
     }
 
     #[Test]

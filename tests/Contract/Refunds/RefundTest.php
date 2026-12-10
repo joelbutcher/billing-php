@@ -14,6 +14,7 @@ use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund as RefundTransaction;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToBalance;
 use JoelButcher\Billing\Contracts\Ordering\CreditableLine;
 use JoelButcher\Billing\Contracts\Ordering\CreditableTax;
@@ -37,11 +38,13 @@ use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Refunds\Command\RequestRefund;
 use JoelButcher\Billing\Core\Refunds\Event\RefundFailed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundRequested;
+use JoelButcher\Billing\Core\Refunds\Event\RefundReversed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSubmittedToGateway;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSucceeded;
 use JoelButcher\Billing\Infra\Refunds\Refund;
 use JoelButcher\Billing\Testing\Scenario\AggregateScenario;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Superscript\Monads\Option\None as NoneOption;
@@ -790,5 +793,98 @@ final class RefundTest extends TestCase
                     $refund->producedTransaction()->expect('a transaction')->type,
                 );
             });
+    }
+
+    // --- Reversal after success -----------------------------------------------
+
+    private static function reversed(): RefundReversed
+    {
+        return new RefundReversed(TransactionId::fromString('txn-rev'), self::error(), Instant::of(4_000));
+    }
+
+    private static function reverse(Refund $refund): void
+    {
+        $refund->reverse(self::error(), TransactionId::fromString('txn-rev'), Instant::of(4_000));
+    }
+
+    #[Test]
+    public function aSucceededGatewayRefundTheProviderFailsIsReversed(): void
+    {
+        self::scenario()
+            ->given(self::requested(), self::submitted(), self::succeeded())
+            ->when(static fn(Refund $refund) => self::reverse($refund))
+            ->then(self::reversed())
+            ->andState(static function (Refund $refund): void {
+                self::assertSame(RefundState::Reversed, $refund->state());
+
+                $original = $refund->producedTransaction()->expect('a reversed refund still produced its refund');
+                self::assertInstanceOf(RefundTransaction::class, $original->type);
+                self::assertTrue($original->id->equals(TransactionId::fromString('txn-1')));
+
+                $reversal = $refund->reversalTransaction()->expect('a reversed refund produces its reversal');
+                self::assertInstanceOf(RefundReversal::class, $reversal->type);
+                self::assertTrue($reversal->id->equals(TransactionId::fromString('txn-rev')));
+                self::assertTrue($reversal->money->isEqualTo(Money::of('42.00', 'GBP')));
+                self::assertTrue($reversal->externalRef->equals(self::charge()));
+                self::assertSame('refund-1', $reversal->provenance->reference);
+                self::assertTrue($reversal->occurredAt->isEqualTo(Instant::of(4_000)));
+            });
+    }
+
+    #[Test]
+    public function aReversalRaisesTheTaxTheRefundRelieved(): void
+    {
+        self::scenario()
+            ->given(self::requestedWithTax(), self::submitted(), self::succeeded(), self::reversed())
+            ->thenState(static function (Refund $refund): void {
+                $reversal = $refund->reversalTransaction()->expect('a reversed refund produces its reversal');
+
+                self::assertEquals(self::vat('2.00'), $reversal->taxes);
+            });
+    }
+
+    #[Test]
+    public function aRefundThatWasNotReversedProducesNoReversal(): void
+    {
+        self::scenario()
+            ->given(self::requested(), self::submitted(), self::succeeded())
+            ->thenState(static fn(Refund $refund) => self::assertTrue($refund->reversalTransaction()->isNone()));
+    }
+
+    /**
+     * @return iterable<non-empty-string, array{list<object>, non-empty-string}>
+     */
+    public static function unreversibleRefunds(): iterable
+    {
+        yield 'requested' => [[self::requested()], 'Cannot reverse a refund to gateway in the requested state'];
+        yield 'submitted' => [
+            [self::requested(), self::submitted()],
+            'Cannot reverse a refund to gateway in the submitted_to_gateway state',
+        ];
+        yield 'failed' => [
+            [self::requested(), self::failed()],
+            'Cannot reverse a refund to gateway in the failed state',
+        ];
+        yield 'reversed' => [
+            [self::requested(), self::submitted(), self::succeeded(), self::reversed()],
+            'Cannot reverse a refund to gateway in the reversed state',
+        ];
+        yield 'to the balance' => [
+            [self::requestedToBalance(), self::succeeded()],
+            'Cannot reverse a refund to customer_balance in the succeeded state',
+        ];
+    }
+
+    /**
+     * @param list<object> $history
+     */
+    #[Test]
+    #[DataProvider('unreversibleRefunds')]
+    public function onlyASucceededGatewayRefundCanBeReversed(array $history, string $refusal): void
+    {
+        self::scenario()
+            ->given(...$history)
+            ->when(static fn(Refund $refund) => self::reverse($refund))
+            ->thenFailsWith(DomainException::class, $refusal);
     }
 }

@@ -12,6 +12,7 @@ use JoelButcher\Billing\Contracts\Refunds\RefundId;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Refunds\Command\FailRefund;
+use JoelButcher\Billing\Core\Refunds\Command\ReverseRefund;
 use JoelButcher\Billing\Core\Refunds\Command\SubmitRefund;
 use JoelButcher\Billing\Core\Refunds\Command\SucceedRefund;
 use JoelButcher\Billing\Core\Refunds\Command\SucceedRefundFromGateway;
@@ -85,5 +86,18 @@ final class RefundOutcomeCommandsTest extends TestCase
         self::assertTrue($command->refundId->equals(self::refundId()));
         self::assertSame($error, $command->error);
         self::assertTrue($command->failedAt->isEqualTo(self::at()));
+    }
+
+    #[Test]
+    public function aReversalCarriesTheProvidersErrorTheTransactionAndWhenItWasReversed(): void
+    {
+        $error = new GatewayError(Provider::fromString('stripe'), 'card_closed', 'Closed.', false, new None());
+
+        $command = new ReverseRefund(self::refundId(), $error, TransactionId::fromString('txn-r'), self::at());
+
+        self::assertTrue($command->refundId->equals(self::refundId()));
+        self::assertSame($error, $command->error);
+        self::assertTrue($command->transactionId->equals(TransactionId::fromString('txn-r')));
+        self::assertTrue($command->reversedAt->isEqualTo(self::at()));
     }
 }

@@ -77,13 +77,33 @@ interface RefundAggregateRoot extends AggregateRoot
      */
     public function fail(GatewayError $error, Instant $failedAt): void;
 
+    /**
+     * Record that the provider failed this refund after reporting it succeeded, for
+     * example because the card it went to was closed. The money is back with the
+     * merchant and still owed to the customer. Only a succeeded gateway refund can be
+     * reversed; anything else is refused and nothing is recorded.
+     *
+     * `$transactionId` names the `refund_reversal` transaction
+     * {@see self::reversalTransaction()} then produces.
+     */
+    public function reverse(GatewayError $error, TransactionId $transactionId, Instant $reversedAt): void;
+
     public function state(): RefundState;
 
     /**
-     * The single immutable Transaction this refund produced, present
-     * only once the refund has succeeded; {@see None} otherwise.
+     * The immutable Transaction this refund produced, present once the refund has
+     * succeeded, and still present after it is reversed; {@see None} otherwise.
      *
      * @return Option<Transaction>
      */
     public function producedTransaction(): Option;
+
+    /**
+     * The `refund_reversal` Transaction that takes this refund back out of the books,
+     * carrying the tax the refund relieved. Present once the refund is reversed;
+     * {@see None} otherwise.
+     *
+     * @return Option<Transaction>
+     */
+    public function reversalTransaction(): Option;
 }

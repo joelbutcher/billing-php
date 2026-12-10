@@ -146,6 +146,7 @@ See the [Allocation guide](../guides/allocation.md).
 | `billing.allocation.recorded` | `AllocationRecorded` | `allocate()` or `allocateAcrossLines()` applies funding from one source to the order or one of its lines. |
 | `billing.allocation.reversed` | `AllocationReversed` | `reverse()` undoes part of one source's allocation, after a refund, chargeback, clawback or refund to the lender. |
 | `billing.allocation.overpayment_detected` | `AllocationOverpaymentDetected` | `allocate()` or `allocateAcrossLines()` when a source offered more than the obligation could absorb. Carries the exact excess for you to refund or credit to the customer's balance. |
+| `billing.allocation.closed` | `AllocationClosed` | `close()` when the order is cancelled or expires. Every later offer is recorded whole as an overpayment. Empty payload. |
 
 ## Customer balance
 

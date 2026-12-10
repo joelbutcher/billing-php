@@ -274,7 +274,9 @@ each payment.
 
 `DirectDebitCollectionProcess` arms a confirmation window on `billing.payment.submitted`, allocates the
 confirmed amount to the order, and raises `DirectDebitConfirmationOverdue` if the window passes. It
-stays open after that, so a late confirmation still lands. In tests, `FakeMandateGateway` builds the
+stays open after that, so a late confirmation still lands. If the order was cancelled or expired in the
+meantime, its allocation is closed and the confirmed money is recorded as an overpayment for you to
+refund or credit. In tests, `FakeMandateGateway` builds the
 scheme's webhooks for you with `schemeConfirmation()` and `schemeFailure()`.
 
 ## Recurring charges

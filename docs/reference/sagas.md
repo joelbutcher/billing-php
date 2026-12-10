@@ -120,10 +120,13 @@ is completed, refunded, expired or cancelled. One instance per order.
   three `billing.balance.shortfall_*` claim facts and `billing.payment.initiated` name their order, and `billing.lender_advance.funded` fans out to every order it
   names. Captures, failures, allocation facts and deadlines go to every scope in the workflow.
 - **Facts:** `available_balance` for the order at placement (and until the balance draw has been
-  answered); `outstanding` for the order whenever it is holding money to place, or when a message
-  brings this order's own money.
+  answered); `outstanding` for the order whenever it is holding money to place, when a message
+  brings this order's own money, or on `billing.order.cancelled` or `billing.order.expired` when it has not
+  yet offered anything and so does not know the order's allocation stream.
 - **Commands:** `SetPaymentDeadline`, `ExpireOrder` (order); `ApplyBalanceToOrder`, `RecordBalanceShortfall` and `ReleaseBalanceShortfall` (customer
-  balance); `AllocateFunding` (allocation) for captured payments and applied balance. When the
+  balance); `AllocateFunding` (allocation) for captured payments and applied balance;
+  `CloseAllocation` (allocation) when the order is cancelled or expires, so money that still arrives is
+  recorded as an overpayment. A completed or refunded order's allocation stays open. When the
   `available_balance` answer says the balance settles shortfalls from credit, `RecordBalanceShortfall`
   for the whole remainder IS the draw: the balance pays what it holds and claims the rest in one write,
   and no `ApplyBalanceToOrder` is sent. The claim is released, with a reason, once other money reaches
@@ -160,8 +163,8 @@ is completed, refunded, expired or cancelled. One instance per order.
   place, and any claim it asked the balance to record has been recorded and then settled in full, or
   released or written off and every settlement that counted seen. An expiry or a cancellation you make
   yourself closes it just as the saga's own expiry does, except that a claim still outstanding is not
-  released: the saga stays open, allocating any settlement that still arrives (Allocation spills what
-  the closed order cannot take as an overpayment), until you write the claim off.
+  released: the saga stays open, offering any settlement that still arrives to the order's closed
+  allocation, which records it as an overpayment, until you write the claim off.
   An order placed with an amount due of zero is settled at once, with no deadline.
 
 It only follows `instant` and `recurring` payments; `auth_capture` and `mandate` payments belong to
@@ -237,6 +240,8 @@ Follows one direct debit collection from submission to confirmation. One instanc
 - **Notifications:** `FallbackPaymentMethodRequested` when the collection fails before
   confirmation; `DirectDebitConfirmationOverdue` when the window passes with no answer. Overdue is an
   alert, not a failure: the saga keeps waiting, because late confirmations are normal.
+  `CollectionUnallocated` when a confirmation arrives and the `outstanding` question goes unanswered:
+  the money is raised rather than dropped, and the saga stays open for a redelivery it can place.
 - **Completes:** once the collection is confirmed or failed and its allocation has been
   acknowledged.
 
@@ -425,6 +430,7 @@ handlers idempotent.
 | `FallbackPaymentMethodRequested` | `OrderSettlementProcess`, `AuthCaptureProcess`, `DirectDebitCollectionProcess` | A way of paying fell through before money moved; the customer needs another one. Carries the order, the amount still due and when it was raised. This is your dunning hook. |
 | `ShortfallSettlementUnclaimed` | `OrderSettlementProcess` | A balance paid towards an order's claim and the payment reached a process holding no claim for it, so nothing will allocate it. Almost always a settlement stamped with the credit's correlation rather than the order's; use `ShortfallCorrelationMessageDecorator`. Raised once per fact. Carries the order, the balance, the amount and when it was raised. |
 | `DirectDebitConfirmationOverdue` | `DirectDebitCollectionProcess` | A submitted collection has not confirmed within the window. An alert, not a failure. |
+| `CollectionUnallocated` | `DirectDebitCollectionProcess` | A collection confirmed but your `ObligationTargetResolver` did not answer for its order, so nothing was allocated. Carries the payment, the order, the amount and when it was raised. Usually a resolver that stopped answering for an ended order. |
 | `PaymentChargedBack` | `ChargebackProcess`, `PrepaymentChargebackProcess` | A chargeback's reversal has landed, or, for a top-up, the scheme has taken the money back. Carries the disputed and reversed amounts; `shortfall()` is any part the payment had no allocation to answer for. |
 | `ChargebackEvidenceDue` | `ChargebackProcess` | The evidence window for a dispute has run out. |
 | `PaymentDisputeClosed` | `ChargebackProcess`, `PrepaymentChargebackProcess` | A dispute episode is over and the money has finished moving. Carries the `DisputeOutcome`. |

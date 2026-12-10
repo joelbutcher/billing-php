@@ -203,6 +203,9 @@ partially refunded, expired or cancelled.
 - **It counts only its own offers.** A dispute won after a chargeback allocates the original capture
   again under the same funding source. Once the stream has explained the saga's own offer in full,
   such facts are not counted against it and do not keep the saga open.
+- **When the order is cancelled or expires** it commands `CloseAllocation`, so money that still arrives
+  for the order is recorded as an overpayment rather than paying an order that has ended. If it has not
+  offered anything yet, it asks for the order's outstanding amount to learn which stream to close.
 - **It completes** when the order is completed, refunded, partially refunded, expired or cancelled (or
   placed at zero), it holds no money still waiting to be allocated, and any claim it recorded on the
   balance has been settled in full, or released and every settlement the release counted seen. An expiry or a cancellation you
@@ -231,7 +234,10 @@ Follows a `mandate` payment that funds an order.
 - On `billing.payment.confirmed` it allocates the amount with `AllocateFunding` and cancels the window.
 - On `billing.payment.failed` it raises `FallbackPaymentMethodRequested`.
 - If the window fires first, it raises `DirectDebitConfirmationOverdue` and **stays open**, so a late
-  confirmation is still allocated.
+  confirmation is still allocated. If the order ended meanwhile, its closed allocation records the money
+  as an overpayment.
+- If a confirmation arrives and your resolver does not answer for the order, it raises
+  `CollectionUnallocated` rather than dropping the money, and stays open.
 
 ### Chargeback (`chargeback`)
 

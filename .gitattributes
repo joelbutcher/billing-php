@@ -2,6 +2,7 @@
 # https://www.kernel.org/pub/software/scm/git/docs/gitattributes.html
 # Exclude development-only files from distribution archives. A consumer's install
 # carries src/, composer.json, README.md, CHANGELOG.md and LICENSE.
+/.claude export-ignore
 /.editorconfig export-ignore
 /.gitattributes export-ignore
 /.github export-ignore

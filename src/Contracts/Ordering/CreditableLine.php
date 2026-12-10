@@ -32,13 +32,12 @@ use Psl\Iter;
  * downstream tax-period projection can attribute the adjustment without walking
  * back through the original document.
  *
- * **The core queries nothing, so the position must be current.** Credits
- * recorded on the same order are reconciled against that order's own stream
- * ({@see \JoelButcher\Billing\Core\Ordering\CreditNotePolicy::reconcileCreditedPosition()}).
- * Credits on separate documents against the same original line can each pass a
- * stale position, as with
- * {@see \JoelButcher\Billing\Contracts\Refunds\ChargeRefundability}, so read it
- * under the same lock or transaction that records the credit.
+ * Read it from the original order with {@see OrderAggregateRoot::creditPosition()},
+ * which counts every credit note and refund already recorded against the line.
+ * A document still checks only the position it is handed, so record its relief on
+ * the original order with {@see OrderAggregateRoot::recordLineCredit()} as well:
+ * the original refuses a relief the line cannot bear, whatever position the
+ * document was built from.
  */
 final readonly class CreditableLine
 {

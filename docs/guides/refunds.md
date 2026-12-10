@@ -299,12 +299,41 @@ Dr tax_liability:VAT        2.00   the tax stated
 
 A refund that states no tax posts its gross whole against `refunds`, which is right for an untaxed sale.
 
-The position is a fact you read and pass in, checked when the refund is requested, like
-`ChargeRefundability`. The order records only its own credit notes, so build the position yourself:
-add every earlier refund of the line that has not failed, its net and each code's tax, to the line's
-credited net and its buckets' credited tax. Leave them out and two refunds of one line, days apart,
-can each relieve the same tax. A refund and a credit note built from one stale read can also each
-pass, so read the position under the same lock or transaction that records the refund.
+The original order is the one record of what has been relieved against each of its lines, by credit
+notes and refunds alike. Read the position from it, request the refund, then record the relief on the
+original before you persist anything:
+
+```php
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocument;
+
+$original = $orders->retrieve($orderId);
+$position = $original->creditPosition($lineId);        // read before recording the relief
+
+$refund = Refund::request(new RequestRefund(
+    $refundId, $charge, Money::of('12.00', 'GBP'), RefundReason::CustomerRequest,
+    $refundability, RefundRoute::toGateway(),
+    line: Some($lineId),
+    taxes: [new TaxTotal('VAT', Money::of('2.00', 'GBP'))],
+    position: Some($position),
+))->unwrap();                                           // or handle the RefundRejection
+
+$original->recordLineCredit(
+    $lineId,
+    Money::of('10.00', 'GBP'),                          // the refund's net: its amount less its tax
+    [new TaxTotal('VAT', Money::of('2.00', 'GBP'))],
+    RelievingDocument::refund($refundId),
+);
+$orders->persist($original);                            // first: a stale version fails here
+$refunds->persist($refund);
+```
+
+The original refuses a relief the line cannot bear, counting every credit note and refund already
+recorded against it, so two refunds, or a refund and a credit note, built from one stale read cannot
+both relieve the same tax.
+
+The relief is recorded when the refund is requested, not when it succeeds, so the original can refuse
+it before any money moves. A refund that then fails at the gateway keeps its relief: tax is never
+relieved twice, but a later credit for the same part of the line is refused.
 
 ## What happens to the order
 

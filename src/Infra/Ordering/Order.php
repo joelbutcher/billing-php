@@ -140,11 +140,12 @@ final class Order implements OrderAggregateRoot
      * line from going below zero. Every downstream tax and reporting projection
      * is built on it holding, so it cannot live in a projection.
      *
-     * {@see $position} is supplied by the caller, not queried: the core reads no
-     * projection. Credits already on this order's stream are added to it, so
-     * siblings on the same order are caught here; credits on other documents
-     * against the same line are not, so supply a position read under the same
-     * lock or transaction that records the credit.
+     * {@see $position} is supplied by the caller, not queried: read it from the
+     * original order's {@see self::creditPosition()}. Credits already on this
+     * order's stream are added to it, so siblings on the same note are caught
+     * here. Credits on other documents are counted by the original order: record
+     * this credit there with {@see self::recordLineCredit()} before you persist
+     * this note.
      *
      * @param list<TaxTotal> $taxes the tax credited with `$net`, one entry per code; see {@see CreditNotePolicy::creditLine()}
      * @param non-empty-string $description

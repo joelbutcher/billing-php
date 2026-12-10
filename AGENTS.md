@@ -1,6 +1,7 @@
 # AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file guides AI coding agents, and the people using them, when working with code in this repository. It is
+written for any agent; `CLAUDE.md` only imports it.
 
 ## What this is
 
@@ -35,9 +36,16 @@ PAO_DISABLE=1 XDEBUG_MODE=coverage vendor/bin/infection --threads=4 --filter=src
 
 **Always set `PAO_DISABLE=1` when you call Infection directly.** `laravel/pao` rewrites PHPUnit output for AI
 agents, and Infection then counts every mutant as killed, giving a false 100%. A filtered Infection run skips
-`tools/check-mutation-escapes.php`, so read the escaped count yourself. A real pass of the full gate ends with
-`mutation-gate: N mutants, 0 escaped, 0 uncovered.` and `guard-wrapper: perimeter evaluated across 5 namespaces, all ruled.`.
-Treat a guard run without that line as a failure: when mago's config is missing it skips the checks and still says "No issues found".
+`tools/check-mutation-escapes.php`, so read the escaped count yourself. A real pass of the full gate prints both
+of these lines:
+
+```
+guard-wrapper: perimeter evaluated across 5 namespaces, all ruled.
+mutation-gate: N mutants, 0 escaped, 0 uncovered.
+```
+
+Treat a guard run without the `guard-wrapper:` line as a failure: when mago's config is missing it skips the checks
+and still says "No issues found".
 
 PHPUnit runs in random order with `failOnRisky`/`beStrictAboutOutputDuringTests`, so a test that depends on
 order, or a stray `dump()`, fails the build. `@gap`-tagged Behat scenarios describe behaviour the core does not
@@ -103,6 +111,32 @@ Registration checklist (tests fail until each step is done):
 `TenantId` lives only in message headers, never in aggregate state or payloads. Repositories load and save one
 stream. Never add query methods to them.
 
+## Never weaken the gate
+
+The gates are the project's definition of done. If one fails, change the code or the test it is right about, never
+the gate:
+
+- Add no suppressions: no `@phpstan-ignore`, `@codeCoverageIgnore`, `@infection-ignore`, `@mago-expect` or
+  `@mago-ignore`. The one exception is `@phpstan-ignore argument.type` in a test that passes an invalid argument to
+  a guard on purpose.
+- Don't edit thresholds or gate configuration: `phpstan*.neon*`, `phpunit*.xml.dist`, `infection.json5`,
+  `mago.toml`, `behat.yml.dist`, the `scripts` of `composer.json`, `tools/`, `tests/Tooling/` or `.github/`.
+- Don't delete, skip or loosen a test or an assertion to make a gate pass.
+- Don't edit an existing stored payload fixture in `tests/Contract/StoredPayloads/Fixtures/`.
+
+If the gate can't pass without one of these, stop and explain why in the pull request instead of working around
+it. CI fails a pull request that does any of them until a maintainer approves it.
+
+## Before you finish
+
+- [ ] Each new event is in its context's `{Context}EventNames::MAP`, its serialization test and has a stored payload
+      fixture. Each new aggregate root has its id in `IdentifierNames::MAP` and itself in `AggregateRootNames::MAP`.
+      Each new `TransactionType` is in `TransactionTypeNames::default()`. `docs/reference/` matches.
+- [ ] No stored name or payload key was renamed or removed, and every new payload key has a default.
+- [ ] Every new guard has a refusal test using `thenFailsWith(Class, 'message substring')`.
+- [ ] The full gate passes: `PAO_DISABLE=1 composer before-stopping`, ending with the `guard-wrapper:` and
+      `mutation-gate:` lines above.
+
 ## Test suites
 
 - `tests/Unit`: pure Core/Contracts logic, policies and every saga.
@@ -124,5 +158,5 @@ deleted, not covered.
 - Use fictional names only in code, tests, fixtures and docs (`acme_lender`, a `LEVY` tax code, `cus_1`). Never use real
   companies or people. Public providers as `Provider` values (`stripe`, `gocardless`, `adyen`) and `VAT` are fine.
 - Don't edit `CHANGELOG.md` by hand. A workflow copies it from GitHub release notes, which come from PR descriptions.
-  PRs are squash-merged, one concern each, with a gate summary and an upgrade note for PHP API breaks (see
-  `.github/PULL_REQUEST_TEMPLATE.md`).
+  PRs are squash-merged, one concern each, link the issue they were agreed in, and carry an upgrade note for PHP API
+  breaks (see `.github/PULL_REQUEST_TEMPLATE.md`). CI, not a pasted summary, proves the gates pass.

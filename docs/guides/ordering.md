@@ -396,7 +396,7 @@ raises once the money has gone back and its allocation has been reversed (see
 - `markPartiallyRefunded(Money $refunded)`: more than zero, less than the amount due.
 - `markRefunded(Money $refunded)`: exactly the amount due.
 
-Refund states are reached only from `paid`. From `partially_refunded` the only move is to `refunded`,
+Refund states are reached only from `paid`. From `partially_refunded` the only refund move is to `refunded`,
 so call `markPartiallyRefunded()` once, on the first partial refund, and `markRefunded()` when the
 cumulative refunded total reaches the amount due. Further partial refunds in between do not change the
 order's state; track the running total in your projection.

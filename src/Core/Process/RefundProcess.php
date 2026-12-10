@@ -671,6 +671,7 @@ final class RefundProcess implements ProcessManager
             new RefundReversalSettled(
                 $refund->refund,
                 $this->state->order->expect('a started process always knows its order'),
+                $refund->requested,
                 $restored,
                 $excess,
                 $refund->reversedAt->expect('a reversed refund records when the provider reversed it'),

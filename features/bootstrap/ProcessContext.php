@@ -1848,9 +1848,7 @@ final class ProcessContext implements Context
         if ($notification instanceof RefundReversalSettled) {
             $this->consumerWork[] = function () use ($notification): void {
                 $order = $notification->order->value;
-                $this->refundedPerOrder[$order] = ($this->refundedPerOrder[$order] ?? Money::zero(self::CURRENCY))
-                    ->minus($notification->restored)
-                    ->minus($notification->excess);
+                $this->refundedPerOrder[$order] = ($this->refundedPerOrder[$order] ?? Money::zero(self::CURRENCY))->minus($notification->refunded);
                 $this->recomputePaidState($order);
             };
         }

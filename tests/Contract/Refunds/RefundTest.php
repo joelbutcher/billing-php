@@ -887,4 +887,18 @@ final class RefundTest extends TestCase
             ->when(static fn(Refund $refund) => self::reverse($refund))
             ->thenFailsWith(DomainException::class, $refusal);
     }
+
+    #[Test]
+    public function aRepeatedSuccessReportAfterTheReversalChangesNothing(): void
+    {
+        self::scenario()
+            ->given(self::requested(), self::submitted(), self::succeeded(), self::reversed())
+            ->when(static fn(Refund $refund) => $refund->succeedFromGateway(
+                self::ack()->ref,
+                TransactionId::fromString('txn-1'),
+                Instant::of(2_000),
+            ))
+            ->thenNothingHappened()
+            ->andState(static fn(Refund $refund) => self::assertSame(RefundState::Reversed, $refund->state()));
+    }
 }

@@ -142,8 +142,10 @@ final class Refund implements RefundAggregateRoot
             throw new DomainException('A refund to the customer balance has no provider to report its success.');
         }
 
+        // A success the refund already recorded changes nothing, including after the provider
+        // has since reversed it: the success is still a fact in its history.
         if (
-            $this->state === RefundState::Succeeded
+            ($this->state === RefundState::Succeeded || $this->state === RefundState::Reversed)
             && RefundLifecycle::alreadyRecorded($this->gatewayRefundRef, $providerRef)
         ) {
             return;

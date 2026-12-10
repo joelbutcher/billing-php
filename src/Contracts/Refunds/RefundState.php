@@ -10,8 +10,9 @@ namespace JoelButcher\Billing\Contracts\Refunds;
  * Requested → SubmittedToGateway → Succeeded | Failed, and Succeeded → Reversed when
  * the provider fails a gateway refund it had reported as succeeded. {@see Failed} and
  * {@see Reversed} are terminal: a refund records no further state once it reaches
- * either. A succeeded refund to the customer balance is final too, since only a
- * gateway refund can be reversed. Backing values are stable wire/storage identifiers (they appear in
+ * either. A succeeded refund to the customer balance allows no further transition
+ * either, since only a gateway refund can be reversed, but `Succeeded` is not terminal
+ * in general. Backing values are stable wire/storage identifiers (they appear in
  * serialized refund event payloads) — renaming a case must never change them.
  */
 enum RefundState: string

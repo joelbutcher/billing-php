@@ -1513,6 +1513,7 @@ final class RefundProcessTest extends TestCase
         $settled = self::reversalSettled($process);
         self::assertTrue($settled->refund->equals(RefundId::fromString(self::REFUND)));
         self::assertTrue($settled->order->equals(OrderId::fromString(self::ORDER)));
+        self::assertTrue($settled->refunded->isEqualTo(Money::of('30.00', 'GBP')));
         self::assertTrue($settled->restored->isEqualTo(Money::of('30.00', 'GBP')));
         self::assertTrue($settled->excess->isZero());
         self::assertTrue($settled->reversedAt->isEqualTo(Instant::of(self::REVERSED_AT)));
@@ -1613,6 +1614,7 @@ final class RefundProcessTest extends TestCase
 
         self::assertSame([], $process->reaction()->commands());
         $settled = self::reversalSettled($process);
+        self::assertTrue($settled->refunded->isEqualTo(Money::of('30.00', 'GBP')));
         self::assertTrue($settled->restored->isZero());
         self::assertTrue($settled->excess->isZero());
         self::assertSame(RefundOutcome::Reversed, self::refundIn($process)->outcome);

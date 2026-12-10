@@ -332,12 +332,12 @@ is waiting for. Without that, the saga never recognises the reversal and stalls.
 
 Moving the order into a refunded state is your handler's job. When `RefundSettled` arrives, update your
 running refunded total and call `markPartiallyRefunded(Money)` or `markRefunded(Money)` on the order with
-the cumulative amount. Note that `partially_refunded` can only move on to `refunded`. See
+the cumulative amount. Note that a further refund moves `partially_refunded` only on to `refunded`. See
 [Ordering](ordering.md) for the exact rules.
 
-When `RefundReversalSettled` arrives, the refund is no longer a refund. Take its `restored` and
-`excess` out of your running refunded total, and out of the already-refunded total you supply to
-`ChargeRefundability`, then run your paid-state handler: the order follows its restored allocation from
+When `RefundReversalSettled` arrives, the refund is no longer a refund. Take its `refunded` amount,
+what the refund was for, out of your running refunded total and out of the already-refunded total you
+supply to `ChargeRefundability`, then run your paid-state handler: the order follows its restored allocation from
 `refunded` or `partially_refunded` back to `paid`, or from `refunded` to `partially_paid` if only part
 came back. How to pay the customer what they are still owed is yours to decide.
 
@@ -364,7 +364,7 @@ See [Event names](../reference/event-names.md) for the full catalogue.
 | `succeedFromGateway()` naming a different reference from the one recorded | `DomainException` | The report is about another refund at the provider |
 | `succeedFromGateway()` on a balance refund | `DomainException` | No provider was instructed |
 | `reverse()` on a refund that has not succeeded, or on a balance refund | `DomainException` | Only money that went back through a provider can come back |
-| Any other step after `succeeded`, `failed` or `reversed` | `DomainException` | A repeat of a recorded acknowledgement or success changes nothing |
+| Any other step after `succeeded`, `failed` or `reversed` | `DomainException` | A repeat of a recorded acknowledgement or success changes nothing, even after a reversal; a repeated reversal or failure is refused, so claim the provider's event id first |
 
 Assert the `DomainException` cases with `AggregateScenario::thenFailsWith()`. See [Testing](../testing.md).
 

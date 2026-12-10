@@ -1575,6 +1575,83 @@ final class OrderTest extends TestCase
             ->andState(static fn(Order $order) => self::assertSame(OrderState::Paid, $order->state()));
     }
 
+    #[Test]
+    public function aPartiallyRefundedOrderTakesASecondPartialRefund(): void
+    {
+        self::scenario()
+            ->given(...self::paidFacts())
+            ->given(new OrderMarkedPartiallyRefunded(self::gbp('10.00')))
+            ->when(static fn(Order $order) => $order->markPartiallyRefunded(self::gbp('25.00')))
+            ->then(new OrderMarkedPartiallyRefunded(self::gbp('25.00')))
+            ->andState(static fn(Order $order) => self::assertSame(OrderState::PartiallyRefunded, $order->state()));
+    }
+
+    #[Test]
+    public function aSecondPartialRefundThatDoesNotGrowTheTotalIsRefused(): void
+    {
+        self::scenario()
+            ->given(...self::paidFacts())
+            ->given(new OrderMarkedPartiallyRefunded(self::gbp('10.00')))
+            ->when(static fn(Order $order) => $order->markPartiallyRefunded(self::gbp('10.00')))
+            ->thenFailsWith(DomainException::class, 'A refunded total only grows: 10.00 is not more than the 10.00');
+    }
+
+    #[Test]
+    public function aCompletedOrderCanBePartiallyThenFullyRefunded(): void
+    {
+        self::scenario()
+            ->given(...self::paidFacts())
+            ->given(new OrderCompleted(), new OrderMarkedPartiallyRefunded(self::gbp('10.00')))
+            ->when(static fn(Order $order) => $order->markRefunded(self::gbp('42.00')))
+            ->then(new OrderMarkedRefunded(self::gbp('42.00')))
+            ->andState(static fn(Order $order) => self::assertSame(OrderState::Refunded, $order->state()));
+    }
+
+    #[Test]
+    public function aCompletedOrderCanBeFullyRefunded(): void
+    {
+        self::scenario()
+            ->given(...self::paidFacts())
+            ->given(new OrderCompleted())
+            ->when(static fn(Order $order) => $order->markRefunded(self::gbp('42.00')))
+            ->then(new OrderMarkedRefunded(self::gbp('42.00')));
+    }
+
+    #[Test]
+    public function aChargebackAfterAPartialRefundLeavesTheOrderPartiallyPaid(): void
+    {
+        self::scenario()
+            ->given(...self::paidFacts())
+            ->given(new OrderMarkedPartiallyRefunded(self::gbp('10.00')))
+            ->when(static fn(Order $order) => $order->markPartiallyPaid(self::gbp('20.00')))
+            ->then(new OrderMarkedPartiallyPaid(self::gbp('20.00')))
+            ->andState(static fn(Order $order) => self::assertSame(OrderState::PartiallyPaid, $order->state()));
+    }
+
+    #[Test]
+    public function aChargebackOfEverythingAPartiallyRefundedOrderHoldsLeavesItUnpaid(): void
+    {
+        self::scenario()
+            ->given(...self::paidFacts())
+            ->given(new OrderMarkedPartiallyRefunded(self::gbp('10.00')))
+            ->when(static fn(Order $order) => $order->markUnpaid())
+            ->then(new OrderMarkedUnpaid())
+            ->andState(static fn(Order $order) => self::assertSame(OrderState::Placed, $order->state()));
+    }
+
+    #[Test]
+    public function aPartiallyPaidOrderIsNotPartiallyRefunded(): void
+    {
+        self::scenario()
+            ->given(...self::placedFacts())
+            ->given(new OrderMarkedPartiallyPaid(self::gbp('20.00')))
+            ->when(static fn(Order $order) => $order->markPartiallyRefunded(self::gbp('5.00')))
+            ->thenFailsWith(
+                DomainException::class,
+                'Cannot mark partially refunded an order in the partially_paid state.',
+            );
+    }
+
     // --- Completion -------------------------------------------------------
 
     #[Test]

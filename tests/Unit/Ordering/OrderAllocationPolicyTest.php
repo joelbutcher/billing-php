@@ -72,7 +72,7 @@ final class OrderAllocationPolicyTest extends TestCase
     #[DataProvider('validPartialRefunds')]
     public function assertPartialRefundPassesAboveZeroUpToJustBelowTotal(string $refunded): void
     {
-        OrderAllocationPolicy::assertPartialRefund($this->due(), Money::of($refunded, 'GBP'));
+        OrderAllocationPolicy::assertPartialRefund($this->due(), Money::zero('GBP'), Money::of($refunded, 'GBP'));
         $this->expectNotToPerformAssertions();
     }
 
@@ -90,7 +90,7 @@ final class OrderAllocationPolicyTest extends TestCase
         $this->expectException(DomainException::class);
         $this->expectExceptionMessage('A partial refund must be greater than zero and less than the paid total.');
 
-        OrderAllocationPolicy::assertPartialRefund($this->due(), Money::of($refunded, 'GBP'));
+        OrderAllocationPolicy::assertPartialRefund($this->due(), Money::zero('GBP'), Money::of($refunded, 'GBP'));
     }
 
     /** @return iterable<string, array{string}> */
@@ -104,7 +104,7 @@ final class OrderAllocationPolicyTest extends TestCase
     #[Test]
     public function assertFullRefundPassesWhenEqualToTotal(): void
     {
-        OrderAllocationPolicy::assertFullRefund($this->due(), Money::of('100.00', 'GBP'));
+        OrderAllocationPolicy::assertFullRefund($this->due(), Money::of('40.00', 'GBP'), Money::of('100.00', 'GBP'));
         $this->expectNotToPerformAssertions();
     }
 
@@ -115,7 +115,44 @@ final class OrderAllocationPolicyTest extends TestCase
         $this->expectException(DomainException::class);
         $this->expectExceptionMessage('Marking an order refunded requires the refund to equal the paid total exactly.');
 
-        OrderAllocationPolicy::assertFullRefund($this->due(), Money::of($refunded, 'GBP'));
+        OrderAllocationPolicy::assertFullRefund($this->due(), Money::zero('GBP'), Money::of($refunded, 'GBP'));
+    }
+
+    #[Test]
+    #[DataProvider('totalsThatDoNotGrow')]
+    public function aPartialRefundTotalMustGrowPastWhatWasAlreadyRefunded(string $already): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage(
+            "A refunded total only grows: 40.00 is not more than the {$already} already refunded.",
+        );
+
+        OrderAllocationPolicy::assertPartialRefund($this->due(), Money::of($already, 'GBP'), Money::of('40.00', 'GBP'));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function totalsThatDoNotGrow(): iterable
+    {
+        yield 'the same total again' => ['40.00'];
+        yield 'a larger earlier total' => ['60.00'];
+    }
+
+    #[Test]
+    public function aPartialRefundTotalJustAboveWhatWasAlreadyRefundedPasses(): void
+    {
+        OrderAllocationPolicy::assertPartialRefund($this->due(), Money::of('39.99', 'GBP'), Money::of('40.00', 'GBP'));
+        $this->expectNotToPerformAssertions();
+    }
+
+    #[Test]
+    public function aFullRefundOfAnOrderAlreadyMarkedRefundedIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage(
+            'A refunded total only grows: 100.00 is not more than the 100.00 already refunded.',
+        );
+
+        OrderAllocationPolicy::assertFullRefund($this->due(), Money::of('100.00', 'GBP'), Money::of('100.00', 'GBP'));
     }
 
     /** @return iterable<string, array{string}> */

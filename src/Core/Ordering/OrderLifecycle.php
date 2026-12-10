@@ -16,7 +16,14 @@ use Psl\Iter;
  * reversed, the order moves back down the table rather than forward to a
  * terminal state.
  *
- * Both funded states return to `Placed`, which means "a live obligation with
+ * Refunds are reached only from a fully funded order: `Paid`, or `Completed`
+ * once it was fulfilled. Each further partial refund stays `PartiallyRefunded`,
+ * and a chargeback of what a partially refunded order still holds takes it back
+ * to `PartiallyPaid`. A refund of part of a partially paid order is not a refund
+ * state: it takes funding back, so the order stays `PartiallyPaid` or falls back
+ * to `Placed`, and the obligation stands until a credit note reduces it.
+ *
+ * The funded states return to `Placed`, which means "a live obligation with
  * nothing allocated against it". There is no separate `Unpaid` state: a second
  * state with that meaning would force every collections read model to treat two
  * values as equivalent. The difference between "never funded" and "funded then
@@ -41,13 +48,15 @@ final class OrderLifecycle
     }
 
     /**
-     * Refuses to mark unpaid an order that is not funded. Only `Paid` and
-     * `PartiallyPaid` can fall back to `Placed`; the class docblock explains why
-     * this is a separate check rather than an edge in {@see allowedFrom()}.
+     * Refuses to mark unpaid an order that is not funded. Only `Paid`,
+     * `PartiallyPaid` and `PartiallyRefunded` can fall back to `Placed`: a
+     * partially refunded order still holds the funding not given back, which a
+     * chargeback can take. The class docblock explains why this is a separate
+     * check rather than an edge in {@see allowedFrom()}.
      */
     public static function assertCanReverseAllocation(OrderState $from): void
     {
-        if (!Iter\contains([OrderState::Paid, OrderState::PartiallyPaid], $from)) {
+        if (!Iter\contains([OrderState::Paid, OrderState::PartiallyPaid, OrderState::PartiallyRefunded], $from)) {
             throw new DomainException("Cannot mark unpaid an order in the {$from->value} state.");
         }
     }
@@ -83,9 +92,15 @@ final class OrderLifecycle
             ],
             // A refund the provider reverses restores the allocation it took, and the order
             // follows its allocation back to paid, or partially paid if only part returns.
-            OrderState::PartiallyRefunded => [OrderState::Refunded, OrderState::Paid],
+            OrderState::PartiallyRefunded => [
+                OrderState::PartiallyPaid,
+                OrderState::PartiallyRefunded,
+                OrderState::Refunded,
+                OrderState::Paid,
+            ],
             OrderState::Refunded => [OrderState::Paid, OrderState::PartiallyPaid],
-            OrderState::Cancelled, OrderState::Expired, OrderState::Completed => [],
+            OrderState::Completed => [OrderState::PartiallyRefunded, OrderState::Refunded],
+            OrderState::Cancelled, OrderState::Expired => [],
         };
     }
 }

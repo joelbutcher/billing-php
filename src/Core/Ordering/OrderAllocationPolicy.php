@@ -37,17 +37,37 @@ final class OrderAllocationPolicy
         }
     }
 
-    public static function assertPartialRefund(Money $due, Money $refund): void
+    /**
+     * A partial refund's running total is strictly between nothing and what the
+     * order was funded, and more than it has already refunded: each refund adds
+     * to the total, so a total that does not grow is a stale or repeated one.
+     */
+    public static function assertPartialRefund(Money $funded, Money $alreadyRefunded, Money $refund): void
     {
-        if ($refund->isNegativeOrZero() || $refund->isGreaterThanOrEqualTo($due)) {
+        if ($refund->isNegativeOrZero() || $refund->isGreaterThanOrEqualTo($funded)) {
             throw new DomainException('A partial refund must be greater than zero and less than the paid total.');
         }
+
+        self::assertRefundGrows($alreadyRefunded, $refund);
     }
 
-    public static function assertFullRefund(Money $due, Money $refund): void
+    /** Refunded means the running refunded total equals what the order was funded. */
+    public static function assertFullRefund(Money $funded, Money $alreadyRefunded, Money $refund): void
     {
-        if (!$refund->isEqualTo($due)) {
+        if (!$refund->isEqualTo($funded)) {
             throw new DomainException('Marking an order refunded requires the refund to equal the paid total exactly.');
+        }
+
+        self::assertRefundGrows($alreadyRefunded, $refund);
+    }
+
+    private static function assertRefundGrows(Money $alreadyRefunded, Money $refund): void
+    {
+        if (!$refund->isGreaterThan($alreadyRefunded)) {
+            throw new DomainException(
+                "A refunded total only grows: {$refund->getAmount()} is not more than the "
+                . "{$alreadyRefunded->getAmount()} already refunded.",
+            );
         }
     }
 }

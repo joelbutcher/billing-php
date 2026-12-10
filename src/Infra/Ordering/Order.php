@@ -103,6 +103,12 @@ final class Order implements OrderAggregateRoot
 
     private ?Instant $placedAt = null;
 
+    /** What the order was last marked funded: the allocated amount it was last marked paid or partially paid with. */
+    private ?Money $funded = null;
+
+    /** The running refunded total the order last recorded. */
+    private ?Money $refunded = null;
+
     private ?OrderTotals $netCredit = null;
 
     private bool $settlementSuspended = false;
@@ -303,7 +309,8 @@ final class Order implements OrderAggregateRoot
         OrderPolicy::assertCanBeMarkedPartiallyRefunded(
             $this->state,
             $this->currency,
-            $this->amountDue(),
+            $this->funded ?? Money::zero($this->currency),
+            $this->refunded ?? Money::zero($this->currency),
             $amountRefunded,
         );
 
@@ -312,7 +319,13 @@ final class Order implements OrderAggregateRoot
 
     public function markRefunded(Money $amountRefunded): void
     {
-        OrderPolicy::assertCanBeMarkedRefunded($this->state, $this->currency, $this->amountDue(), $amountRefunded);
+        OrderPolicy::assertCanBeMarkedRefunded(
+            $this->state,
+            $this->currency,
+            $this->funded ?? Money::zero($this->currency),
+            $this->refunded ?? Money::zero($this->currency),
+            $amountRefunded,
+        );
 
         $this->recordThat(new OrderMarkedRefunded($amountRefunded));
     }
@@ -478,11 +491,13 @@ final class Order implements OrderAggregateRoot
 
     protected function applyOrderMarkedPartiallyPaid(OrderMarkedPartiallyPaid $event): void
     {
+        $this->funded = $event->amountAllocated;
         $this->state = OrderState::PartiallyPaid;
     }
 
     protected function applyOrderMarkedPaid(OrderMarkedPaid $event): void
     {
+        $this->funded = $event->amountAllocated;
         $this->state = OrderState::Paid;
     }
 
@@ -495,11 +510,13 @@ final class Order implements OrderAggregateRoot
 
     protected function applyOrderMarkedPartiallyRefunded(OrderMarkedPartiallyRefunded $event): void
     {
+        $this->refunded = $event->amountRefunded;
         $this->state = OrderState::PartiallyRefunded;
     }
 
     protected function applyOrderMarkedRefunded(OrderMarkedRefunded $event): void
     {
+        $this->refunded = $event->amountRefunded;
         $this->state = OrderState::Refunded;
     }
 

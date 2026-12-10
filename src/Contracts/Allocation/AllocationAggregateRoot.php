@@ -30,6 +30,10 @@ use JoelButcher\Billing\Contracts\Ordering\OrderId;
  * source across them by passing its {@see FundingCapacity}. An offer past it is an
  * instruction the caller can still correct, so it is refused rather than capped.
  *
+ * When the order ends (cancelled or expired) the allocation is closed. Funding that
+ * still arrives is recorded whole as an overpayment rather than paying an order that no
+ * longer exists.
+ *
  * @extends AggregateRoot<AllocationId>
  */
 interface AllocationAggregateRoot extends AggregateRoot
@@ -78,6 +82,18 @@ interface AllocationAggregateRoot extends AggregateRoot
      * than that is refused rather than capped.
      */
     public function reverse(FundingSourceRef $source, ObligationRef $obligation, Money $amount): void;
+
+    /**
+     * Close the allocation because its order has ended. Every later offer, at order or
+     * line level, is recorded whole as an overpayment; capacity and mode refusals still
+     * apply. What was already allocated stays allocated: `remaining()` is unchanged and
+     * reversals are still accepted. Closing a closed allocation records nothing, so a
+     * repeated command is harmless.
+     */
+    public function close(): void;
+
+    /** Whether {@see self::close()} has been recorded. */
+    public function isClosed(): bool;
 
     public function order(): OrderId;
 

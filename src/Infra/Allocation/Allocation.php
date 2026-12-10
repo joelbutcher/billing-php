@@ -19,6 +19,7 @@ use JoelButcher\Billing\Core\Allocation\AllocationMatch;
 use JoelButcher\Billing\Core\Allocation\AllocationMatching;
 use JoelButcher\Billing\Core\Allocation\AllocationPolicy;
 use JoelButcher\Billing\Core\Allocation\AllocationSplit;
+use JoelButcher\Billing\Core\Allocation\Event\AllocationClosed;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOpened;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOverpaymentDetected;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationRecorded;
@@ -47,6 +48,10 @@ use JoelButcher\Billing\Core\Allocation\Event\AllocationReversed;
  * The money math (cap, spill the exact excess, bound reversals, validate a split)
  * lives in the pure {@see AllocationMatching} and {@see AllocationSplit} policies;
  * this root calls them and records what they decide.
+ *
+ * Once its order ends the allocation is closed: every later offer is matched against
+ * nothing, so it is recorded whole as an overpayment, while `remaining()` and reversals
+ * work as before.
  */
 final class Allocation implements AllocationAggregateRoot
 {
@@ -60,6 +65,8 @@ final class Allocation implements AllocationAggregateRoot
     private Money $totalAllocated;
 
     private Money $overpaymentExcess;
+
+    private bool $closed;
 
     /** @var array<string, Money> obligation key => line cap */
     private array $lineCaps;
@@ -93,7 +100,10 @@ final class Allocation implements AllocationAggregateRoot
     public function allocate(FundingSourceRef $source, Money $offered, FundingCapacity $capacity): void
     {
         AllocationPolicy::assertCanAllocateAtOrderLevel($this->lineCaps);
-        $match = AllocationMatching::match($offered, $this->remaining());
+        $match = AllocationMatching::match(
+            $offered,
+            $this->closed ? Money::zero($this->obligationTotal->getCurrency()) : $this->remaining(),
+        );
         AllocationGuards::assertWithinFundingCapacity($source, $offered, $capacity);
 
         $this->recordMatch($source, $match, ObligationRef::forOrder($this->order));
@@ -111,6 +121,7 @@ final class Allocation implements AllocationAggregateRoot
             $offered,
             $this->lineCaps,
             $this->lineAllocated,
+            $this->closed,
             ...$lines,
         );
         AllocationGuards::assertWithinFundingCapacity($source, $offered, $capacity);
@@ -130,6 +141,20 @@ final class Allocation implements AllocationAggregateRoot
         AllocationMatching::reverse($amount, $this->netAllocatedBy($source, $obligation));
 
         $this->recordThat(new AllocationReversed($source, $amount, $obligation));
+    }
+
+    public function close(): void
+    {
+        if ($this->closed) {
+            return;
+        }
+
+        $this->recordThat(new AllocationClosed());
+    }
+
+    public function isClosed(): bool
+    {
+        return $this->closed;
     }
 
     public function order(): OrderId
@@ -194,6 +219,7 @@ final class Allocation implements AllocationAggregateRoot
         $this->lineCaps = [];
         $this->lineAllocated = [];
         $this->bySource = [];
+        $this->closed = false;
 
         foreach ($event->lineCaps as $cap) {
             $this->lineCaps[$cap->obligation->key()] = $cap->amount;
@@ -219,6 +245,11 @@ final class Allocation implements AllocationAggregateRoot
     protected function applyAllocationOverpaymentDetected(AllocationOverpaymentDetected $event): void
     {
         $this->overpaymentExcess = $this->overpaymentExcess->plus($event->excess);
+    }
+
+    protected function applyAllocationClosed(AllocationClosed $event): void
+    {
+        $this->closed = true;
     }
 
     protected function applyAllocationReversed(AllocationReversed $event): void

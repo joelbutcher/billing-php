@@ -331,12 +331,13 @@ package may not fit.
 - **One payment window for every order.** `OrderSettlementProcess` is built with one window, and
   neither the order nor `billing.order.placed` carries payment terms. To give an order longer, suspend
   its settlement.
-- **An expired order is final.** Money that arrives after expiry is still allocated, but the order can
-  never be marked paid.
-- **A collection that confirms after its order ended is still allocated.** `DirectDebitCollectionProcess`
-  does not follow `billing.order.cancelled` or `billing.order.expired`, so a late confirmation still
-  commands `AllocateFunding`, and marking the order paid is then refused. Stop a collection before you
-  end its order.
+- **An expired or cancelled order is final.** Its allocation closes, so money that arrives later is
+  recorded as an overpayment for you to refund or credit, and the order is never marked paid.
+- **An ended order's allocation closes through a saga command.** `OrderSettlementProcess` commands
+  `CloseAllocation` on `billing.order.cancelled` or `billing.order.expired`, so money the allocation records
+  before that command lands still counts against the ended order. If your `ObligationTargetResolver`
+  cannot name the order's allocation when the order ends, the allocation is not closed at all: call
+  `close()` on it yourself.
 - **A funding source's capacity is checked at allocation time.** `FundingCapacity` validates against
   totals you supply. Two concurrent allocations from one payment can both pass, so serialise them per
   source and read the already-allocated total inside the same lock or transaction.

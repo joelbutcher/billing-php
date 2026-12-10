@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Core\Allocation;
 
+use JoelButcher\Billing\Core\Allocation\Event\AllocationClosed;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOpened;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOverpaymentDetected;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationRecorded;
@@ -26,5 +27,6 @@ final class AllocationEventNames
         AllocationRecorded::class => 'billing.allocation.recorded',
         AllocationReversed::class => 'billing.allocation.reversed',
         AllocationOverpaymentDetected::class => 'billing.allocation.overpayment_detected',
+        AllocationClosed::class => 'billing.allocation.closed',
     ];
 }

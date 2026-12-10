@@ -963,7 +963,7 @@ than its flow should take.
 
 ### The commands sagas emit
 
-Your command handler has to translate every command the sagas you run can emit. There are eleven:
+Your command handler has to translate every command the sagas you run can emit. There are twelve:
 
 | Command | Emitted by | `$target` | Apply with |
 |---|---|---|---|
@@ -973,6 +973,7 @@ Your command handler has to translate every command the sagas you run can emit. 
 | `RecordBalanceShortfall` | `OrderSettlementProcess` | `CustomerBalanceId` | `$balance->recordShortfall($c->orderId, $c->amount)` |
 | `ReleaseBalanceShortfall` | `OrderSettlementProcess` | `CustomerBalanceId` | `$balance->releaseShortfall($c->orderId, $c->reason)` |
 | `AllocateFunding` | `OrderSettlementProcess`, `AuthCaptureProcess`, `DirectDebitCollectionProcess`, `LenderAdvanceProcess`, `ChargebackProcess` (caused, when a dispute is won) | `AllocationId` | `$allocation->allocate($c->source, $c->offered, $c->capacity)` |
+| `CloseAllocation` | `OrderSettlementProcess`, when the order is cancelled or expires | `AllocationId` | `$allocation->close()` |
 | `ReverseAllocation` | `RefundProcess`, `ChargebackProcess` and `LenderAdvanceReturnProcess` (all caused) | `AllocationId` | `$allocation->reverse($c->source, $c->obligation, $c->amount)` |
 | `VoidAuthorization` | `AuthCaptureProcess` | `PaymentId` | release the hold at the provider (`SupportsAuthorizeCapture::void()`), then `$payment->void($c->authorization)` |
 | `ExpireAuthorization` | `AuthCaptureProcess` | `PaymentId` | `$payment->expireAuthorization($c->expiredAt)` |
@@ -1052,6 +1053,13 @@ allocation id. When it needs to allocate, it asks for the order's outstanding am
 is the `$target` of the `AllocateFunding` command the saga emits. So your obligation projection must
 record each order's allocation id when it sees `billing.allocation.opened`, and return it in every answer. If
 it cannot find an allocation for an order, the saga gets no usable answer and allocates nothing.
+
+**Keep answering for an order after it ends.** When an order is cancelled or expires,
+`OrderSettlementProcess` asks for its outstanding amount to find the stream and commands
+`CloseAllocation`. Money that arrives later, such as a direct debit that confirms after the
+cancellation, is still offered to that stream and recorded as an overpayment. A resolver that drops
+ended orders leaves that money with nowhere to go: `DirectDebitCollectionProcess` then raises
+`CollectionUnallocated` instead of allocating it.
 
 [examples/05-process-runner.php](../examples/05-process-runner.php) opens allocations in a handler,
 and [examples/support/ReadModel.php](../examples/support/ReadModel.php) projects them into resolver

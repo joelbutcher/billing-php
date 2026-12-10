@@ -26,6 +26,7 @@ use JoelButcher\Billing\Core\Payments\Event\PaymentConfirmed;
 use JoelButcher\Billing\Core\Payments\Event\PaymentFailed;
 use JoelButcher\Billing\Core\Payments\Event\PaymentInitiated;
 use JoelButcher\Billing\Core\Payments\Event\PaymentSubmitted;
+use JoelButcher\Billing\Core\Process\Notification\CollectionUnallocated;
 use JoelButcher\Billing\Core\Process\Notification\DirectDebitConfirmationOverdue;
 use JoelButcher\Billing\Core\Process\Notification\FallbackPaymentMethodRequested;
 use LogicException;
@@ -42,6 +43,9 @@ use function Superscript\Monads\Option\None;
  * normally takes to confirm (five banking days for BACS). An elapsed window raises
  * {@see DirectDebitConfirmationOverdue} and leaves the flow open, because a late confirmation is
  * ordinary and still has to be allocated.
+ *
+ * A confirmation your `ObligationTargetResolver` cannot place raises {@see CollectionUnallocated}
+ * instead of being dropped, and the process stays open for a redelivery it can place.
  */
 final class DirectDebitCollectionProcess implements ProcessManager
 {
@@ -201,6 +205,11 @@ final class DirectDebitCollectionProcess implements ProcessManager
      * The scheme took the money. Allocate it exactly as any captured payment is allocated,
      * and close inbound — a mandate collection confirms once and once only, so nothing
      * further can arrive on it.
+     *
+     * When the read side does not answer for the order, the money has still arrived, so it is
+     * raised as {@see CollectionUnallocated} rather than dropped. Nothing is closed: the
+     * collection waits for a redelivery the read side can answer. It does not throw, because
+     * an unanswered fact is not broken wiring and a saga must tolerate redelivery.
      */
     private function confirm(ProcessInput $input, PaymentConfirmed $confirmed): void
     {
@@ -219,6 +228,15 @@ final class DirectDebitCollectionProcess implements ProcessManager
         $target = PaymentCollectionAccounting::target($input, $this->requires($input->message))->unwrapOr(null);
 
         if ($target === null) {
+            $this->reaction = $this->reaction()->withNotification(
+                new CollectionUnallocated(
+                    $payment,
+                    $this->state->order->expect('a started process always knows its order'),
+                    $confirmed->amount,
+                    $input->recordedAt(),
+                ),
+            );
+
             return;
         }
 

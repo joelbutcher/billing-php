@@ -10,6 +10,7 @@ use JoelButcher\Billing\Contracts\Allocation\FundingSourceRef;
 use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
+use JoelButcher\Billing\Core\Allocation\Event\AllocationClosed;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOpened;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOverpaymentDetected;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationRecorded;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(AllocationRecorded::class)]
 #[CoversClass(AllocationReversed::class)]
 #[CoversClass(AllocationOverpaymentDetected::class)]
+#[CoversClass(AllocationClosed::class)]
 final class AllocationEventsTest extends TestCase
 {
     private function gbp(string $amount): Money
@@ -156,5 +158,14 @@ final class AllocationEventsTest extends TestCase
         self::assertTrue($restored->source->equals($event->source));
         self::assertTrue($restored->amount->isEqualTo($this->gbp('20.00')));
         self::assertTrue($restored->obligation->equals($event->obligation));
+    }
+
+    #[Test]
+    public function aClosedFactCarriesNothingAndRoundTrips(): void
+    {
+        $event = new AllocationClosed();
+
+        self::assertSame([], $event->toPayload());
+        self::assertInstanceOf(AllocationClosed::class, AllocationClosed::fromPayload([]));
     }
 }

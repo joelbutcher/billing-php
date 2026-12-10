@@ -3,7 +3,7 @@
 Every event the core records is stored under a short, readable name such as `billing.order.placed`.
 That name is what goes into your event store, not the PHP class name. Every name starts with
 `billing.`, so the core's events never collide with your own in a shared event store. This page
-lists all 84 of them, grouped by bounded context.
+lists all 85 of them, grouped by bounded context.
 
 **These names are frozen from `v0.1.0`.** They are storage identifiers: once a stream holds
 `billing.payment.captured`, every future version of the package has to read it back as the same event.
@@ -146,6 +146,7 @@ See the [Allocation guide](../guides/allocation.md).
 | `billing.allocation.recorded` | `AllocationRecorded` | `allocate()` or `allocateAcrossLines()` applies funding from one source to the order or one of its lines. |
 | `billing.allocation.reversed` | `AllocationReversed` | `reverse()` undoes part of one source's allocation, after a refund, chargeback, clawback or refund to the lender. |
 | `billing.allocation.overpayment_detected` | `AllocationOverpaymentDetected` | `allocate()` or `allocateAcrossLines()` when a source offered more than the obligation could absorb. Carries the exact excess for you to refund or credit to the customer's balance. |
+| `billing.allocation.closed` | `AllocationClosed` | `close()` when the order is cancelled or expires. Every later offer is recorded whole as an overpayment. Empty payload. |
 
 ## Customer balance
 

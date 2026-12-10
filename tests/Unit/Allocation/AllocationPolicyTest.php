@@ -61,6 +61,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('50.00', 'GBP'),
             [$this->key('goods') => Money::of('30.00', 'GBP'), $this->key('service') => Money::of('20.00', 'GBP')],
             [],
+            false,
             $this->slice('goods', '30.00'),
             $this->slice('service', '20.00'),
         );
@@ -83,6 +84,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('20.00', 'GBP'),
             [$this->key('goods') => Money::of('20.00', 'GBP'), $this->key('service') => Money::of('20.00', 'GBP')],
             [],
+            false,
             $this->slice('goods', '20.00'),
         );
     }
@@ -101,6 +103,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('20.00', 'GBP'),
             [$this->key('goods') => Money::of('40.00', 'GBP'), $this->key('service') => Money::of('20.00', 'GBP')],
             [],
+            false,
             $this->slice('goods', '20.00'),
         );
     }
@@ -117,6 +120,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('20.00', 'GBP'),
             [$this->key('goods') => Money::of('30.00', 'GBP'), $this->key('service') => Money::of('20.00', 'GBP')],
             [],
+            false,
             $this->slice('goods', '20.00'),
         );
 
@@ -135,6 +139,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('30.00', 'GBP'),
             [$this->key('goods') => Money::of('30.00', 'GBP'), $this->key('service') => Money::of('20.00', 'GBP')],
             [$this->key('goods') => Money::of('20.00', 'GBP')],
+            false,
             $this->slice('goods', '10.00'),
             $this->slice('service', '20.00'),
         );
@@ -157,6 +162,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('30.00', 'GBP'),
             [$this->key('goods') => Money::of('30.00', 'GBP'), $this->key('service') => Money::of('20.00', 'GBP')],
             [],
+            false,
             $this->slice('goods', '20.00'),
         );
     }
@@ -173,6 +179,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('50.00', 'EUR'),
             [$this->key('goods') => Money::of('50.00', 'GBP')],
             [],
+            false,
             new AllocatedAmount(
                 ObligationRef::forLine($this->order(), LineId::fromString('goods')),
                 Money::of('50.00', 'EUR'),
@@ -195,6 +202,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('50.00', 'EUR'),
             [$this->key('goods') => Money::of('50.00', 'GBP')],
             [],
+            false,
             $this->slice('goods', '50.00'),
         );
     }
@@ -211,6 +219,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('50.00', 'GBP'),
             [$this->key('goods') => Money::of('50.00', 'GBP')],
             [],
+            false,
             new AllocatedAmount(
                 ObligationRef::forLine(OrderId::fromString('order-2'), LineId::fromString('goods')),
                 Money::of('50.00', 'GBP'),
@@ -230,6 +239,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('50.00', 'GBP'),
             [],
             [],
+            false,
             $this->slice('goods', '50.00'),
         );
     }
@@ -246,6 +256,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('50.00', 'GBP'),
             [$this->key('goods') => Money::of('50.00', 'GBP')],
             [],
+            false,
             $this->slice('other', '50.00'),
         );
     }
@@ -262,6 +273,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('30.00', 'GBP'),
             [$this->key('goods') => Money::of('30.00', 'GBP')],
             [$this->key('goods') => Money::of('20.00', 'GBP')],
+            false,
             $this->slice('goods', '30.00'),
         );
 
@@ -283,6 +295,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('5.00', 'GBP'),
             [$this->key('goods') => Money::of('30.00', 'GBP')],
             [$this->key('goods') => Money::of('30.00', 'GBP')],
+            false,
             $this->slice('goods', '5.00'),
         );
 
@@ -303,6 +316,7 @@ final class AllocationPolicyTest extends TestCase
             Money::of('60.00', 'GBP'),
             [$this->key('goods') => Money::of('30.00', 'GBP'), $this->key('service') => Money::of('20.00', 'GBP')],
             [$this->key('goods') => Money::of('20.00', 'GBP'), $this->key('service') => Money::of('15.00', 'GBP')],
+            false,
             $this->slice('goods', '30.00'),
             $this->slice('service', '30.00'),
         );
@@ -313,5 +327,23 @@ final class AllocationPolicyTest extends TestCase
         // 20.00 short on goods (30 offered, 10 remaining) plus 25.00 short on
         // service (30 offered, 5 remaining).
         self::assertTrue($match->excess->isEqualTo(Money::of('45.00', 'GBP')));
+    }
+
+    #[Test]
+    public function aClosedAllocationSpillsEverySliceAsExcess(): void
+    {
+        $match = AllocationPolicy::assertLineSplitAllowed(
+            $this->order(),
+            Money::of('100.00', 'GBP'),
+            Money::of('50.00', 'GBP'),
+            [$this->key('goods') => Money::of('60.00', 'GBP'), $this->key('service') => Money::of('40.00', 'GBP')],
+            [],
+            true,
+            $this->slice('goods', '30.00'),
+            $this->slice('service', '20.00'),
+        );
+
+        self::assertSame([], $match->applied);
+        self::assertTrue($match->excess->isEqualTo(Money::of('50.00', 'GBP')));
     }
 }

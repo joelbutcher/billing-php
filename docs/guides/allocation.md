@@ -231,6 +231,27 @@ deposit can never touch what the customer's store credit or a lender's advance p
 
 For a line-level allocation, pass `ObligationRef::forLine(...)`; the line's allocated total falls too.
 
+## Closing an allocation
+
+When the order ends, cancelled or expired, `close()` records `billing.allocation.closed`. A closed
+allocation takes no more funding: every later offer, at order or line level, is recorded whole as
+`billing.allocation.overpayment_detected`. The money has still reached the merchant, so it becomes a fact you
+dispose of like any other overpayment, rather than paying an order that no longer exists.
+
+What was already allocated stays allocated. `remaining()` still reports the total less what is
+allocated, and `reverse()` still works, so a chargeback on money the order took before it ended is
+handled as usual. Winning that dispute afterwards restores the money as an overpayment, since the
+order can no longer take it. Offers past a source's capacity are still refused. Closing a closed allocation
+records nothing.
+
+`OrderSettlementProcess` closes the allocation for you, with a `CloseAllocation` command, when it sees
+`billing.order.cancelled` or `billing.order.expired`. A completed or refunded order's allocation stays open.
+The closure is a fact on the allocation's own stream, so the order of facts on that stream decides
+what counts, whichever saga or source the money comes from: money recorded before
+`billing.allocation.closed` still counts against the order, and money offered after it is an
+overpayment. The close is a saga command, so money allocated between the order ending and the close
+landing still counts against the ended order.
+
 ## Reading the totals
 
 | Method | Returns |
@@ -241,6 +262,7 @@ For a line-level allocation, pass `ObligationRef::forLine(...)`; the line's allo
 | `remaining()` | `obligationTotal() - totalAllocated()` |
 | `allocatedToLine(LineId)` | net allocated to one line (zero for an order-level allocation) |
 | `overpaymentExcess()` | the cumulative excess reported by `billing.allocation.overpayment_detected` |
+| `isClosed()` | whether `close()` has been recorded |
 
 These read the aggregate's own state, so they are only available once you have retrieved it. For
 queries across many orders, project the `billing.allocation.*` events into your own read model.
@@ -262,7 +284,9 @@ the core disposes of it for you. Besides a capture larger than the order, it is 
 - an `instant` or `recurring` payment that names an order which is already paid, for example a second
   card payment for the same order;
 - a dispute won after the customer paid the order again. The saga re-allocates the disputed payment,
-  but the customer's second payment already filled the order.
+  but the customer's second payment already filled the order;
+- any money that reaches an order after it was cancelled or expired, such as a direct debit that
+  confirms days later. Its allocation is closed, so the whole amount is an overpayment.
 
 The usual choices are:
 
@@ -282,11 +306,12 @@ and the source it came from.
 | `open()` | you, on `billing.order.placed` with a positive amount due |
 | `allocate()` for a captured payment, a balance application or a lender advance | the sagas, as an `AllocateFunding` command: `OrderSettlementProcess` for most funding, `AuthCaptureProcess` and `DirectDebitCollectionProcess` for their collections, `LenderAdvanceProcess` for a lender's advance, and `ChargebackProcess` to re-allocate a dispute that was won |
 | `reverse()` | the sagas, as a `ReverseAllocation` command: `ChargebackProcess` when a dispute opens, `RefundProcess` once a refund has paid out, `LenderAdvanceReturnProcess` when money goes back to a lender |
+| `close()` | `OrderSettlementProcess`, as a `CloseAllocation` command, when the order is cancelled or expires |
 | `allocateAcrossLines()` | you |
 | marking the order paid, partially paid or unpaid | you |
 
 The command DTOs (`OpenAllocation`, `AllocateFunding`, `AllocateFundingAcrossLines`,
-`ReverseAllocation`) live in `Core\Allocation\Command`. Each carries the `AllocationId` it targets.
+`ReverseAllocation`, `CloseAllocation`) live in `Core\Allocation\Command`. Each carries the `AllocationId` it targets.
 Your command handler retrieves the allocation and makes the matching call. To find the `AllocationId`
 for an order, the sagas ask your `ObligationTargetResolver`, which returns an `ObligationTarget` per
 order (allocation id, order id and amount).
@@ -299,6 +324,7 @@ order (allocation id, order id and amount).
 | `billing.allocation.recorded` | `AllocationRecorded` | funding is applied to the order or to a line |
 | `billing.allocation.overpayment_detected` | `AllocationOverpaymentDetected` | an offer exceeds what remains |
 | `billing.allocation.reversed` | `AllocationReversed` | `reverse()` |
+| `billing.allocation.closed` | `AllocationClosed` | `close()` |
 
 Event classes live in `Core\Allocation\Event`.
 

@@ -15,6 +15,7 @@ use JoelButcher\Billing\Contracts\Allocation\FundingSourceRef;
 use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
+use JoelButcher\Billing\Core\Allocation\Event\AllocationClosed;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOpened;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOverpaymentDetected;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationRecorded;
@@ -919,5 +920,120 @@ final class AllocationTest extends TestCase
 
         self::assertAllocatedToLine($reloaded, self::goodsLine(), self::gbp('30.00'));
         self::assertAllocatedToLine($reloaded, self::serviceLine(), self::gbp('20.00'));
+    }
+
+    // --- Closing ----------------------------------------------------------
+
+    #[Test]
+    public function closingRecordsTheClosedFact(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'))
+            ->when(static fn(Allocation $allocation) => $allocation->close())
+            ->then(new AllocationClosed())
+            ->andState(static function (Allocation $allocation): void {
+                self::assertTrue($allocation->isClosed());
+                self::assertRemaining($allocation, self::gbp('900.00'));
+            });
+    }
+
+    #[Test]
+    public function anAllocationIsOpenUntilClosed(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'))
+            ->thenState(static fn(Allocation $allocation) => self::assertFalse($allocation->isClosed()));
+    }
+
+    #[Test]
+    public function closingAClosedAllocationRecordsNothing(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), new AllocationClosed())
+            ->when(static fn(Allocation $allocation) => $allocation->close())
+            ->thenNothingHappened()
+            ->andState(static fn(Allocation $allocation) => self::assertTrue($allocation->isClosed()));
+    }
+
+    #[Test]
+    public function fundingAfterClosingIsWhollyAnOverpayment(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), new AllocationClosed())
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::source(),
+                self::gbp('900.00'),
+                self::whole(self::gbp('900.00')),
+            ))
+            ->then(self::overpaid('900.00'))
+            ->andState(static function (Allocation $allocation): void {
+                self::assertTotalAllocated($allocation, self::gbp('0.00'));
+                self::assertRemaining($allocation, self::gbp('900.00'));
+                self::assertOverpayment($allocation, self::gbp('900.00'));
+            });
+    }
+
+    #[Test]
+    public function aPartlyFundedClosedAllocationSpillsTheRest(): void
+    {
+        self::scenario()
+            ->given(self::opened('100.00'), self::recorded('40.00'), new AllocationClosed())
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::source('pay-2'),
+                self::gbp('60.00'),
+                self::whole(self::gbp('60.00')),
+            ))
+            ->then(self::overpaid('60.00', self::source('pay-2')))
+            ->andState(static function (Allocation $allocation): void {
+                self::assertTotalAllocated($allocation, self::gbp('40.00'));
+                self::assertRemaining($allocation, self::gbp('60.00'));
+            });
+    }
+
+    #[Test]
+    public function lineFundingAfterClosingIsWhollyAnOverpayment(): void
+    {
+        self::scenario()
+            ->given(self::openedWithBreakdown(), new AllocationClosed())
+            ->when(static fn(Allocation $allocation) => $allocation->allocateAcrossLines(
+                self::source(),
+                self::gbp('50.00'),
+                self::whole(self::gbp('50.00')),
+                self::line('goods', '30.00'),
+                self::line('service', '20.00'),
+            ))
+            ->then(self::overpaid('50.00'))
+            ->andState(static fn(Allocation $allocation) => self::assertAllocatedToLine(
+                $allocation,
+                self::goodsLine(),
+                self::gbp('0.00'),
+            ));
+    }
+
+    #[Test]
+    public function aClosedAllocationCanStillBeReversed(): void
+    {
+        self::scenario()
+            ->given(self::opened('100.00'), self::recorded('40.00'), new AllocationClosed())
+            ->when(static fn(Allocation $allocation) => $allocation->reverse(
+                self::source(),
+                self::orderObl(),
+                self::gbp('40.00'),
+            ))
+            ->then(self::reversed('40.00'))
+            ->andState(static fn(Allocation $allocation) => self::assertRemaining($allocation, self::gbp('100.00')));
+    }
+
+    #[Test]
+    public function aClosedAllocationStillRefusesAnOfferPastItsSourcesCapacity(): void
+    {
+        self::scenario()
+            ->given(self::opened('100.00'), new AllocationClosed())
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::source(),
+                self::gbp('60.00'),
+                self::capacity('50.00', '0.00'),
+            ))
+            ->thenFailsWith(DomainException::class, 'only 50.00 GBP of it is unallocated');
     }
 }

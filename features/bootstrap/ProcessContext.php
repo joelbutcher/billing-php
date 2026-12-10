@@ -75,6 +75,7 @@ use JoelButcher\Billing\Contracts\Shared\MessageHeaders;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Contracts\Shared\TenantId;
 use JoelButcher\Billing\Core\Allocation\Command\AllocateFunding;
+use JoelButcher\Billing\Core\Allocation\Command\CloseAllocation;
 use JoelButcher\Billing\Core\Allocation\Command\ReverseAllocation;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOverpaymentDetected;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationRecorded;
@@ -1829,6 +1830,12 @@ final class ProcessContext implements Context
             $before = $allocation->totalAllocated();
             $allocation->allocate($command->source, $command->offered, $command->capacity);
             $this->trackPerSource($target, $command->source, $allocation->totalAllocated()->minus($before));
+
+            return;
+        }
+
+        if ($command instanceof CloseAllocation) {
+            $this->allocationFor($target)->close();
 
             return;
         }

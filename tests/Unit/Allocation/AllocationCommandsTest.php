@@ -14,6 +14,7 @@ use JoelButcher\Billing\Contracts\Ordering\LineId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Core\Allocation\Command\AllocateFunding;
 use JoelButcher\Billing\Core\Allocation\Command\AllocateFundingAcrossLines;
+use JoelButcher\Billing\Core\Allocation\Command\CloseAllocation;
 use JoelButcher\Billing\Core\Allocation\Command\OpenAllocation;
 use JoelButcher\Billing\Core\Allocation\Command\ReverseAllocation;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -24,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(AllocateFunding::class)]
 #[CoversClass(AllocateFundingAcrossLines::class)]
 #[CoversClass(ReverseAllocation::class)]
+#[CoversClass(CloseAllocation::class)]
 final class AllocationCommandsTest extends TestCase
 {
     private function gbp(string $amount): Money
@@ -107,5 +109,13 @@ final class AllocationCommandsTest extends TestCase
         self::assertTrue($command->source->equals(FundingSourceRef::capturedPayment('pay-1')));
         self::assertTrue($command->obligation->equals(ObligationRef::forOrder(OrderId::fromString('order-1'))));
         self::assertTrue($command->amount->isEqualTo($this->gbp('42.00')));
+    }
+
+    #[Test]
+    public function closeAllocationNamesTheStreamItCloses(): void
+    {
+        $command = new CloseAllocation(AllocationId::fromString('alloc-1'));
+
+        self::assertSame('alloc-1', $command->allocationId->value);
     }
 }

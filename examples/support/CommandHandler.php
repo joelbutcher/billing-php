@@ -11,6 +11,7 @@ use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Process\AddressedCommand;
 use JoelButcher\Billing\Contracts\Process\EffectKey;
 use JoelButcher\Billing\Core\Allocation\Command\AllocateFunding;
+use JoelButcher\Billing\Core\Allocation\Command\CloseAllocation;
 use JoelButcher\Billing\Core\CustomerBalance\Command\ApplyBalanceToOrder;
 use JoelButcher\Billing\Core\Ordering\Command\ExpireOrder;
 use JoelButcher\Billing\Core\Ordering\Command\ResumeSettlement;
@@ -66,9 +67,20 @@ final readonly class CommandHandler
             return;
         }
 
-        if ($target instanceof AllocationId && $command instanceof AllocateFunding) {
+        if ($target instanceof AllocationId) {
             $allocation = $this->allocations->retrieve($target);
-            $allocation->allocate($command->source, $command->offered, $command->capacity);
+
+            match (true) {
+                $command instanceof AllocateFunding => $allocation->allocate(
+                    $command->source,
+                    $command->offered,
+                    $command->capacity,
+                ),
+                // The order ended: money that still arrives becomes an overpayment.
+                $command instanceof CloseAllocation => $allocation->close(),
+                default => throw self::unhandled($command),
+            };
+
             $this->allocations->persist($allocation);
 
             return;

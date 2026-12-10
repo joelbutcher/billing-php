@@ -15,6 +15,7 @@ use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Core\Allocation\AllocationEventNames;
+use JoelButcher\Billing\Core\Allocation\Event\AllocationClosed;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOpened;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOverpaymentDetected;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationRecorded;
@@ -108,5 +109,19 @@ final class AllocationEventSerializationTest extends TestCase
         $roundTripped = $this->serializer()->unserializePayload($serialized)->payload();
         self::assertInstanceOf(AllocationReversed::class, $roundTripped);
         self::assertTrue($roundTripped->obligation->equals($event->obligation));
+    }
+
+    #[Test]
+    public function aClosedFactSerializesUnderItsStableNameWithAnEmptyPayload(): void
+    {
+        /** @var array{headers: array<string, mixed>, payload: array<string, mixed>} $serialized */
+        $serialized = $this->serializer()->serializeMessage(new Message(new AllocationClosed()));
+
+        self::assertSame('billing.allocation.closed', $serialized['headers'][Header::EVENT_TYPE] ?? null);
+        self::assertSame([], $serialized['payload']);
+        self::assertInstanceOf(
+            AllocationClosed::class,
+            $this->serializer()->unserializePayload($serialized)->payload(),
+        );
     }
 }

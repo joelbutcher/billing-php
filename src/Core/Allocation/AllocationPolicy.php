@@ -50,12 +50,16 @@ final class AllocationPolicy
      * already arrived whichever line it is aimed at, so a slice that overruns its
      * line is capped, not refused.
      *
+     * A closed allocation takes nothing more, so with `$closed` every line's remaining is
+     * zero and the whole offer comes back as excess.
+     *
      * It also re-checks that the line caps sum to the obligation total rather than
      * trusting that they were only ever produced by opening the allocation.
      *
      * @param Money                $offered        what this source is applying; the split must exhaust it
      * @param array<string, Money> $lineCaps       obligation key => the line's seeded cap
      * @param array<string, Money> $allocatedByKey obligation key => net already allocated to that line
+     * @param bool                 $closed         whether the allocation has been closed
      */
     public static function assertLineSplitAllowed(
         OrderId $order,
@@ -63,6 +67,7 @@ final class AllocationPolicy
         Money $offered,
         array $lineCaps,
         array $allocatedByKey,
+        bool $closed,
         AllocatedAmount ...$slices,
     ): LineSplitMatch {
         if ($lineCaps === []) {
@@ -100,7 +105,9 @@ final class AllocationPolicy
                 throw new DomainException('This split targets a line that is not part of this order\'s breakdown.');
             }
 
-            $remaining = $lineCaps[$key]->minus($allocatedByKey[$key] ?? Money::zero($obligationTotal->getCurrency()));
+            $remaining = $closed
+                ? Money::zero($obligationTotal->getCurrency())
+                : $lineCaps[$key]->minus($allocatedByKey[$key] ?? Money::zero($obligationTotal->getCurrency()));
             $match = AllocationMatching::match($slice->amount, $remaining);
 
             if ($match->hasApplied()) {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Tests\Unit\Allocation;
 
 use JoelButcher\Billing\Core\Allocation\AllocationEventNames;
+use JoelButcher\Billing\Core\Allocation\Event\AllocationClosed;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOpened;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationOverpaymentDetected;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationRecorded;
@@ -26,6 +27,7 @@ final class AllocationEventNamesTest extends TestCase
                 AllocationRecorded::class => 'billing.allocation.recorded',
                 AllocationReversed::class => 'billing.allocation.reversed',
                 AllocationOverpaymentDetected::class => 'billing.allocation.overpayment_detected',
+                AllocationClosed::class => 'billing.allocation.closed',
             ],
             AllocationEventNames::MAP,
         );
@@ -40,5 +42,6 @@ final class AllocationEventNamesTest extends TestCase
         self::assertSame('billing.allocation.recorded', $merged[AllocationRecorded::class]);
         self::assertSame('billing.allocation.reversed', $merged[AllocationReversed::class]);
         self::assertSame('billing.allocation.overpayment_detected', $merged[AllocationOverpaymentDetected::class]);
+        self::assertSame('billing.allocation.closed', $merged[AllocationClosed::class]);
     }
 }

@@ -169,13 +169,14 @@ final class OrderingPayloads
     }
 
     /**
-     * The document that relieved part of a line, as `{type, id}`.
+     * The document that relieved part of a line, and the line within it, as
+     * `{type, id, line}`.
      *
-     * @return array{type: non-empty-string, id: non-empty-string}
+     * @return array{type: non-empty-string, id: non-empty-string, line: non-empty-string}
      */
     public static function relievingDocument(RelievingDocument $document): array
     {
-        return ['type' => $document->type->value, 'id' => $document->id];
+        return ['type' => $document->type->value, 'id' => $document->id, 'line' => $document->line->value];
     }
 
     public static function relievingDocumentFrom(mixed $payload): RelievingDocument
@@ -183,9 +184,14 @@ final class OrderingPayloads
         $shape = Type\shape([
             'type' => Type\non_empty_string(),
             'id' => Type\non_empty_string(),
+            'line' => Type\non_empty_string(),
         ])->coerce($payload);
 
-        return new RelievingDocument(RelievingDocumentType::from($shape['type']), $shape['id']);
+        return new RelievingDocument(
+            RelievingDocumentType::from($shape['type']),
+            $shape['id'],
+            LineId::fromString($shape['line']),
+        );
     }
 
     /**

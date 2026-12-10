@@ -382,8 +382,9 @@ package may not fit.
   first; it has no setting to spend cash first.
 - **Withdrawals go back to the card only.** There is no bank-transfer withdrawal, and a withdrawal stuck
   waiting for the gateway is not chased by any saga.
-- **A refund that fails keeps its relief.** A taxed refund records its relief on the original order when
-  it is requested, so the order can refuse it before any money moves. If the gateway then fails the
+- **A refund that fails keeps its relief.** A taxed refund records its relief on the original order
+  (`billing.order.line_credited`, with `relieved_by` as `{type, id, line}`) when it is requested, so the
+  order can refuse it before any money moves. If the gateway then fails the
   refund, the relief stays recorded and the line has that much less left to credit. Tax is never relieved
   twice, but a later credit note for the same part of the line is refused. Nothing in the core releases it.
 - **A debit cannot be reversed.** Giving back a debit means crediting the balance, which returns as new

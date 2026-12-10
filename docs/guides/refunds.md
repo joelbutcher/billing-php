@@ -307,7 +307,8 @@ original before you persist anything:
 use JoelButcher\Billing\Contracts\Ordering\RelievingDocument;
 
 $original = $orders->retrieve($orderId);
-$position = $original->creditPosition($lineId);        // read before recording the relief
+$relievedBy = RelievingDocument::refund($refundId, $lineId);
+$position = $original->creditPosition($lineId, $relievedBy);   // leaves out this refund's own relief
 
 $refund = Refund::request(new RequestRefund(
     $refundId, $charge, Money::of('12.00', 'GBP'), RefundReason::CustomerRequest,
@@ -321,7 +322,7 @@ $original->recordLineCredit(
     $lineId,
     Money::of('10.00', 'GBP'),                          // the refund's net: its amount less its tax
     [new TaxTotal('VAT', Money::of('2.00', 'GBP'))],
-    RelievingDocument::refund($refundId),
+    $relievedBy,                                        // the same relief again records nothing
 );
 $orders->persist($original);                            // first: a stale version fails here
 $refunds->persist($refund);
@@ -332,8 +333,13 @@ recorded against it, so two refunds, or a refund and a credit note, built from o
 both relieve the same tax.
 
 The relief is recorded when the refund is requested, not when it succeeds, so the original can refuse
-it before any money moves. A refund that then fails at the gateway keeps its relief: tax is never
-relieved twice, but a later credit for the same part of the line is refused.
+it before any money moves. `billing.order.line_credited` therefore reserves the relief rather than
+reporting it: the tax is relieved in the ledger only when the refund succeeds. A refund that then fails
+at the gateway keeps its reservation: tax is never relieved twice, but a later credit for the same part
+of the line is refused.
+
+If persisting the refund fails after the original was persisted, retry the whole handler: the original
+records the same relief only once.
 
 ## What happens to the order
 

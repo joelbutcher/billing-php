@@ -124,7 +124,7 @@ final class OrderingCommandsTest extends TestCase
     public function recordLineCreditCarriesTheReliefAndItsDocument(): void
     {
         $tax = new TaxTotal('VAT_STD', Money::of('8.00', 'GBP'));
-        $document = RelievingDocument::creditNote(OrderId::fromString('note-1'));
+        $document = RelievingDocument::creditNote(OrderId::fromString('note-1'), LineId::fromString('credit-1'));
 
         $command = new RecordLineCredit(LineId::fromString('line-1'), Money::of('40.00', 'GBP'), [$tax], $document);
 

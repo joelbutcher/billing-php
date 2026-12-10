@@ -52,8 +52,14 @@ interface OrderAggregateRoot extends AggregateRoot
      * This order is the one record of what has been relieved against each of its
      * lines, so it refuses a relief the line cannot bear by the rules of
      * {@see creditLine()}, counting every relief recorded before it, whatever
-     * position the credit note or refund was built from. Record it, and persist
-     * this order, before you persist the credit note or the refund.
+     * position the credit note or refund was built from. It also refuses once the
+     * order was cancelled or expired. Record it, and persist this order, before you
+     * persist the credit note or the refund.
+     *
+     * `$relievedBy` identifies the relief. The same relief again, with the same
+     * figures, records nothing, so a handler that failed after persisting this
+     * order can be retried whole; different figures under the same identity throw
+     * `InvalidArgumentException`.
      *
      * @param list<TaxTotal> $taxes
      */
@@ -62,10 +68,13 @@ interface OrderAggregateRoot extends AggregateRoot
     /**
      * What one of this placed order's lines still has left to credit: its net and
      * tax as charged, less every relief recorded against it. Build a credit note's
-     * credit line, or bound a refund that states tax, from this position, read
-     * before you record the relief.
+     * credit line, or bound a refund that states tax, from this position.
+     *
+     * Pass the document you are building as `$before` to leave out the reliefs it
+     * already carries: that is the position as it stood before you recorded them,
+     * so a retried handler builds the same document again.
      */
-    public function creditPosition(LineId $lineId): CreditableLine;
+    public function creditPosition(LineId $lineId, ?RelievingDocument $before = null): CreditableLine;
 
     public function applyDiscount(DiscountSnapshot $discount): void;
 

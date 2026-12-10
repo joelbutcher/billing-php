@@ -14,13 +14,20 @@ use JoelButcher\Billing\Core\Shared\PayloadValues;
 use Psl\Type;
 
 /**
- * Part of a line on a placed order was relieved: a credit note credited it, or a
- * refund gave it back with the tax inside it. Recorded on the original order, so
+ * Part of a line on a placed order is relieved: a credit note credits it, or a
+ * refund gives it back with the tax inside it. Recorded on the original order, so
  * the order holds the one running record of how much of each line's net and of
  * each tax code is still left to relieve.
  *
  * {@see $net} and each {@see $taxes} entry are positive amounts relieved, not signed
- * lines. {@see $relievedBy} names the credit note or refund that carries the relief.
+ * lines. {@see $relievedBy} names the credit note's credit line or the refund that
+ * carries the relief, and identifies it: the order records one relief per identity.
+ *
+ * **For a refund this reserves the relief; it does not report it.** It is recorded
+ * when the refund is requested, so it bounds what is left to credit before any
+ * money moves, and it stays recorded if the refund later fails. The refund's tax is
+ * relieved in the ledger only when the refund succeeds, so read relieved tax from
+ * the refund's transaction, not from this event.
  *
  * Serialized name: `billing.order.line_credited`.
  */
@@ -41,7 +48,7 @@ final class OrderLineCredited implements SerializablePayload
      *     line_id: non-empty-string,
      *     net: array{amount: non-empty-string, currency: non-empty-string},
      *     taxes: list<array{code: non-empty-string, amount: array{amount: non-empty-string, currency: non-empty-string}}>,
-     *     relieved_by: array{type: non-empty-string, id: non-empty-string},
+     *     relieved_by: array{type: non-empty-string, id: non-empty-string, line: non-empty-string},
      * }
      */
     public function toPayload(): array

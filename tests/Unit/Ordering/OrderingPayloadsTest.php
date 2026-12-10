@@ -140,15 +140,19 @@ final class OrderingPayloadsTest extends TestCase
     }
 
     #[Test]
-    public function aRelievingDocumentEncodesToItsTypeAndIdAndBack(): void
+    public function aRelievingDocumentEncodesToItsTypeIdAndLineAndBack(): void
     {
-        $document = new RelievingDocument(RelievingDocumentType::Refund, 'ref-1');
+        $document = new RelievingDocument(RelievingDocumentType::Refund, 'ref-1', LineId::fromString('line-1'));
 
-        self::assertSame(['type' => 'refund', 'id' => 'ref-1'], OrderingPayloads::relievingDocument($document));
+        self::assertSame(
+            ['type' => 'refund', 'id' => 'ref-1', 'line' => 'line-1'],
+            OrderingPayloads::relievingDocument($document),
+        );
         self::assertTrue(OrderingPayloads::relievingDocumentFrom([
             'type' => 'credit_note',
             'id' => 'note-1',
-        ])->equals(new RelievingDocument(RelievingDocumentType::CreditNote, 'note-1')));
+            'line' => 'credit-2',
+        ])->equals(new RelievingDocument(RelievingDocumentType::CreditNote, 'note-1', LineId::fromString('credit-2'))));
     }
 
     #[Test]

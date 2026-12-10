@@ -96,7 +96,7 @@ See the [Ordering guide](../guides/ordering.md).
 | `billing.order.marked_refunded` | `OrderMarkedRefunded` | `markRefunded()` after the order is fully refunded. |
 | `billing.order.marked_unpaid` | `OrderMarkedUnpaid` | `markUnpaid()` when every allocation to the order has been reversed and nothing is funded any more. |
 | `billing.order.completed` | `OrderCompleted` | `complete()`, the optional fulfilment confirmation on a paid order. |
-| `billing.order.line_credited` | `OrderLineCredited` | `recordLineCredit()` on the original order records that a credit note or a taxed refund relieves part of one of its lines. Carries `line_id`, the `net` and `taxes` relieved, and `relieved_by` as `{type, id}`, where `type` is `credit_note` or `refund`. |
+| `billing.order.line_credited` | `OrderLineCredited` | `recordLineCredit()` on the original order records that a credit note or a taxed refund relieves part of one of its lines. Carries `line_id`, the `net` and `taxes` relieved, and `relieved_by` as `{type, id, line}`: `type` is `credit_note` or `refund`, `id` the note's order id or the refund id, and `line` the note's own credit line or, for a refund, the line it relieves. `relieved_by` identifies the relief, so a redelivered one records nothing. For a refund it is recorded when the refund is requested and kept if the refund fails: it reserves the relief, and the tax is relieved only when the refund succeeds. |
 
 ## Payments
 

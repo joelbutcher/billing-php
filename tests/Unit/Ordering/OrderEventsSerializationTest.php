@@ -130,7 +130,7 @@ final class OrderEventsSerializationTest extends TestCase
             LineId::fromString('line-1'),
             Money::of('40.00', 'GBP'),
             [new TaxTotal('VAT', Money::of('8.00', 'GBP'))],
-            RelievingDocument::creditNote(OrderId::fromString('note-1')),
+            RelievingDocument::creditNote(OrderId::fromString('note-1'), LineId::fromString('credit-1')),
         );
 
         self::assertSame(
@@ -138,7 +138,7 @@ final class OrderEventsSerializationTest extends TestCase
                 'line_id' => 'line-1',
                 'net' => ['amount' => '40.00', 'currency' => 'GBP'],
                 'taxes' => [['code' => 'VAT', 'amount' => ['amount' => '8.00', 'currency' => 'GBP']]],
-                'relieved_by' => ['type' => 'credit_note', 'id' => 'note-1'],
+                'relieved_by' => ['type' => 'credit_note', 'id' => 'note-1', 'line' => 'credit-1'],
             ],
             $event->toPayload(),
         );
@@ -150,7 +150,10 @@ final class OrderEventsSerializationTest extends TestCase
         self::assertCount(1, $decoded->taxes);
         self::assertSame('VAT', $decoded->taxes[0]->code);
         self::assertTrue($decoded->taxes[0]->amount->isEqualTo(Money::of('8.00', 'GBP')));
-        self::assertTrue($decoded->relievedBy->equals(RelievingDocument::creditNote(OrderId::fromString('note-1'))));
+        self::assertTrue($decoded->relievedBy->equals(RelievingDocument::creditNote(
+            OrderId::fromString('note-1'),
+            LineId::fromString('credit-1'),
+        )));
     }
 
     #[Test]
@@ -160,13 +163,13 @@ final class OrderEventsSerializationTest extends TestCase
             LineId::fromString('line-1'),
             Money::of('10.00', 'GBP'),
             [],
-            RelievingDocument::refund(RefundId::fromString('ref-1')),
+            RelievingDocument::refund(RefundId::fromString('ref-1'), LineId::fromString('line-1')),
         );
 
-        self::assertSame(['type' => 'refund', 'id' => 'ref-1'], $event->toPayload()['relieved_by']);
+        self::assertSame(['type' => 'refund', 'id' => 'ref-1', 'line' => 'line-1'], $event->toPayload()['relieved_by']);
         self::assertTrue(OrderLineCredited::fromPayload(
             $event->toPayload(),
-        )->relievedBy->equals(RelievingDocument::refund(RefundId::fromString('ref-1'))));
+        )->relievedBy->equals(RelievingDocument::refund(RefundId::fromString('ref-1'), LineId::fromString('line-1'))));
     }
 
     #[Test]
@@ -450,7 +453,7 @@ final class OrderEventsSerializationTest extends TestCase
             LineId::fromString('l'),
             Money::of('1.00', 'GBP'),
             [],
-            RelievingDocument::refund(RefundId::fromString('r')),
+            RelievingDocument::refund(RefundId::fromString('r'), LineId::fromString('l')),
         );
         yield 'billing.order.line_adjusted' => new OrderLineAdjusted($this->line());
         yield 'billing.order.discount_applied' => new OrderDiscountApplied(

@@ -258,13 +258,8 @@ final class ConsumerSubscriptionsContext implements Context
         // The core credits whatever tax it is handed; the original line's rate is
         // the business's rule here, so ask the position for that share.
         $taxes = $position->taxFor(self::gbp($net));
-        $order->creditLine(
-            LineId::fromString('credit-' . $this->sequence),
-            $position,
-            self::gbp($net),
-            $taxes,
-            'unused term of ' . $name,
-        );
+        $creditLine = LineId::fromString('credit-' . $this->sequence);
+        $order->creditLine($creditLine, $position, self::gbp($net), $taxes, 'unused term of ' . $name);
         $order->addLine(self::exclusiveLine(
             LineId::fromString('charge-' . $this->sequence),
             'new term',
@@ -273,11 +268,12 @@ final class ConsumerSubscriptionsContext implements Context
             $code,
         ));
         $order->place(self::at($date));
-        $this->relieve(
-            $name,
-            [['line-1', self::gbp($net), $taxes]],
-            RelievingDocument::creditNote($order->aggregateRootId()),
-        );
+        $this->relieve($name, [[
+            'line-1',
+            self::gbp($net),
+            $taxes,
+            RelievingDocument::creditNote($order->aggregateRootId(), $creditLine),
+        ]]);
         $this->post($order, $date);
     }
 
@@ -514,18 +510,14 @@ final class ConsumerSubscriptionsContext implements Context
             [$key, $net, $position] = $credit;
             $taxes = $credit[3] ?? $position->taxFor($net);
 
-            $order->creditLine(
-                LineId::fromString("credit-{$this->sequence}-{$key}"),
-                $position,
-                $net,
-                $taxes,
-                "credit against {$name} {$key}",
-            );
-            $reliefs[] = [$key, $net, $taxes];
+            $creditLine = LineId::fromString("credit-{$this->sequence}-{$key}");
+
+            $order->creditLine($creditLine, $position, $net, $taxes, "credit against {$name} {$key}");
+            $reliefs[] = [$key, $net, $taxes, RelievingDocument::creditNote($order->aggregateRootId(), $creditLine)];
         }
 
         $order->place(self::at($date));
-        $this->relieve($name, $reliefs, RelievingDocument::creditNote($order->aggregateRootId()));
+        $this->relieve($name, $reliefs);
         $this->post($order, $date);
     }
 
@@ -533,13 +525,14 @@ final class ConsumerSubscriptionsContext implements Context
      * Records each relief on the invoice's own order and persists it. The order
      * refuses a relief its line cannot bear, before anything else is stored.
      *
-     * @param list<array{string, Money, list<TaxTotal>}> $reliefs original line key, net and tax
+     * @param list<array{string, Money, list<TaxTotal>, RelievingDocument}> $reliefs original line key, net, tax
+     *     and the document line that carries the relief
      */
-    private function relieve(string $name, array $reliefs, RelievingDocument $relievedBy): void
+    private function relieve(string $name, array $reliefs): void
     {
         $original = $this->requireOrders()->retrieve($this->invoice($name)['order']);
 
-        foreach ($reliefs as [$key, $net, $taxes]) {
+        foreach ($reliefs as [$key, $net, $taxes, $relievedBy]) {
             $original->recordLineCredit($this->lineIdOf($name, $key), $net, $taxes, $relievedBy);
         }
 
@@ -652,7 +645,12 @@ final class ConsumerSubscriptionsContext implements Context
             $tax = $tax->plus($stated->amount);
         }
 
-        $this->relieve($name, [['line-1', $gross->minus($tax), $taxes]], RelievingDocument::refund($refundId));
+        $this->relieve($name, [[
+            'line-1',
+            $gross->minus($tax),
+            $taxes,
+            RelievingDocument::refund($refundId, $this->lineIdOf($name, 'line-1')),
+        ]]);
 
         $refund->succeedFromGateway(
             new ExternalRef(Provider::fromString('stripe'), 'refund', 're-' . $name),

@@ -3112,6 +3112,33 @@ final class OrderSettlementProcessTest extends TestCase
     }
 
     #[Test]
+    public function theStreamAlreadyOfferedToIsTheOneClosedWhateverTheReadSideSays(): void
+    {
+        // The first capture was offered to alloc-order-1; a second is still held, so the ending
+        // asks the read side, which here names a different stream.
+        $process = self::offering();
+        self::captured($process, '20.00', 'gw-capture-2', eventId: 'evt-captured-2', facts: ProcessFacts::none());
+
+        self::finalised(
+            $process,
+            new OrderCancelled(),
+            facts: ProcessFacts::forRequest(
+                FactRequest::outstanding(self::order()),
+                new ObligationTarget(
+                    AllocationId::fromString('alloc-elsewhere'),
+                    self::order(),
+                    Money::of(self::DUE, 'GBP'),
+                ),
+            ),
+        );
+
+        self::assertEquals(
+            new CloseAllocation(AllocationId::fromString('alloc-order-1')),
+            self::commandsOf($process)[0],
+        );
+    }
+
+    #[Test]
     public function aRedeliveredCancellationClosesNothingAgain(): void
     {
         $process = self::offering();

@@ -27,7 +27,7 @@ the [glossary](glossary.md) has a one-line definition.
 ## Install
 
 ```bash
-composer require joelbutcher/billing-core-php:^0.1
+composer require joelbutcher/billing:^0.1
 ```
 
 To run the examples, clone the repository and run `composer install` there. The examples live in

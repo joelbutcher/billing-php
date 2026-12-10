@@ -9,8 +9,8 @@ Pull requests are welcome, but unsolicited pull requests without a related issue
 closed. Open an issue first, describe the change, and wait for it to be agreed before you write the
 code. Link the issue from your pull request.
 
-**Search before you file.** Check [open and closed issues](https://github.com/joelbutcher/billing-core-php/issues?q=is%3Aissue)
-and [pull requests](https://github.com/joelbutcher/billing-core-php/pulls?q=is%3Apr) first. A duplicate
+**Search before you file.** Check [open and closed issues](https://github.com/joelbutcher/billing-php/issues?q=is%3Aissue)
+and [pull requests](https://github.com/joelbutcher/billing-php/pulls?q=is%3Apr) first. A duplicate
 issue or pull request is closed with a link to the original; add what you know there instead.
 
 The issue templates cover a bug and a feature request. A feature request is about a money flow the core

@@ -1,4 +1,4 @@
-# Billing Core
+# Billing PHP
 
 ![Status: public beta](https://img.shields.io/badge/status-public%20beta-orange)
 
@@ -76,7 +76,7 @@ New to event sourcing or billing terms such as *allocation*, *saga* or *projecti
 ## Install
 
 ```bash
-composer require joelbutcher/billing-core-php:^0.1
+composer require joelbutcher/billing:^0.1
 ```
 
 `^0.1` takes bug-fix releases of the first beta and never a new beta, since each beta may break the
@@ -235,7 +235,7 @@ worked entries.
 
 ## Laravel
 
-A Laravel adapter, `joelbutcher/billing-core-laravel`, is planned as a separate package. It is
+A Laravel adapter, `joelbutcher/billing-laravel`, is planned as a separate package. It is
 **not available yet**, and this package will never contain framework code.
 [docs/laravel.md](docs/laravel.md) shows how to wire the core into a Laravel application yourself in
 the meantime.

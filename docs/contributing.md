@@ -23,7 +23,7 @@ Open an issue before a pull request, and search past issues and pull requests fi
 
 ```bash
 git clone <your fork>
-cd billing-core-php
+cd billing-php
 composer install
 composer before-stopping   # should be green before you change anything
 ```

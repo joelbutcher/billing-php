@@ -2,7 +2,7 @@
 
 ## Status
 
-A Laravel adapter, `joelbutcher/billing-core-laravel`, is **planned but not available**. There is no
+A Laravel adapter, `joelbutcher/billing-laravel`, is **planned but not available**. There is no
 release date. This package will stay framework-free: Laravel code will live in the adapter, never here.
 
 Until the adapter exists, you wire the core into your Laravel application yourself. This page is a
@@ -24,7 +24,7 @@ This describes intent, not a commitment:
 ## Install
 
 ```bash
-composer require joelbutcher/billing-core-php:^0.1
+composer require joelbutcher/billing:^0.1
 composer require eventsauce/message-repository-for-illuminate
 ```
 

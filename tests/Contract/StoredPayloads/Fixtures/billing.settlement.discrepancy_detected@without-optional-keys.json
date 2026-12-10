@@ -1,0 +1,30 @@
+{
+    "headers": {
+        "__aggregate_root_id": "settle-1",
+        "__aggregate_root_type": "billing.settlement",
+        "__aggregate_root_version": 1,
+        "__time_of_recording": "2026-01-01 00:00:00.000000+0000",
+        "__time_of_recording_format": "Y-m-d H:i:s.uO",
+        "__event_type": "billing.settlement.discrepancy_detected",
+        "__aggregate_root_id_type": "billing.settlement_id"
+    },
+    "payload": {
+        "kind": "unmatched_line",
+        "line": {
+            "type": "charge",
+            "reference": {
+                "provider": "stripe",
+                "type": "charge",
+                "id": "ch_1"
+            },
+            "gross": {
+                "amount": "100.00",
+                "currency": "GBP"
+            },
+            "fee": {
+                "amount": "3.00",
+                "currency": "GBP"
+            }
+        }
+    }
+}

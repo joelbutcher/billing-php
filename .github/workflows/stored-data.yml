@@ -1,0 +1,80 @@
+name: Stored data
+
+# Stored names and stored payloads are permanent (docs/stability.md), and a rename that changes the
+# code and its test together passes every other gate. These jobs compare a pull request with its base
+# branch instead.
+#
+# Threat model: a pull request must not be able to change the check that judges it. So this runs on
+# pull_request_target, which takes this workflow file from the base branch, and both jobs run the
+# base branch's copy of tools/. The pull request's head is only fetched as git objects and read as
+# text (git diff, git show); none of its code is checked out, installed or executed. The token is
+# read-only and no secret is used. The fixture contents themselves are judged by
+# tests/Contract/StoredPayloads, which runs in code-quality.yml.
+#
+# A change to this file or to tools/ takes effect only once it is merged, and is reviewed as
+# CODEOWNERS requires.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  fixtures:
+    name: Stored payload fixtures are only added
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch the pull request head as data
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags origin "+refs/pull/${NUMBER}/head:refs/remotes/pull/head"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+
+      - name: Compare the fixtures with the base branch
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: php tools/check-stored-payload-fixtures.php "$BASE" "$HEAD"
+
+  names:
+    name: No stored name is removed
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch the pull request head as data
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags origin "+refs/pull/${NUMBER}/head:refs/remotes/pull/head"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+
+      - name: Compare the stored names with the base branch
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: php tools/check-stored-names.php "$BASE" "$HEAD"

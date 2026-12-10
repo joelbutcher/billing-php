@@ -1,0 +1,27 @@
+{
+    "headers": {
+        "__aggregate_root_id": "advance-1",
+        "__aggregate_root_type": "billing.lender_advance",
+        "__aggregate_root_version": 1,
+        "__time_of_recording": "2026-01-01 00:00:00.000000+0000",
+        "__time_of_recording_format": "Y-m-d H:i:s.uO",
+        "__event_type": "billing.lender_advance.commission_clawback_recorded",
+        "__aggregate_root_id_type": "billing.lender_advance_id"
+    },
+    "payload": {
+        "transaction_id": "txn-ccb-1",
+        "amount": {
+            "amount": "70.00",
+            "currency": "GBP"
+        },
+        "clawback_ref": {
+            "provider": "acme_lender",
+            "type": "clawback",
+            "id": "clawback_1"
+        },
+        "recorded_at": {
+            "second": 2500,
+            "nano": 0
+        }
+    }
+}

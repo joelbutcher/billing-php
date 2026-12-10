@@ -1,0 +1,17 @@
+{
+    "headers": {
+        "__aggregate_root_id": "pay-1",
+        "__aggregate_root_type": "billing.payment",
+        "__aggregate_root_version": 1,
+        "__time_of_recording": "2026-01-01 00:00:00.000000+0000",
+        "__time_of_recording_format": "Y-m-d H:i:s.uO",
+        "__event_type": "billing.payment.capture_requested",
+        "__aggregate_root_id_type": "billing.payment_id"
+    },
+    "payload": {
+        "amount": {
+            "amount": "60.00",
+            "currency": "GBP"
+        }
+    }
+}

@@ -248,7 +248,9 @@ Follows every payment that funds an order, waiting for a dispute.
   raises `ChargebackEvidenceDue` when it fires.
 - Once Allocation confirms the reversal it raises `PaymentChargedBack`. The order falls back to partially
   paid or unpaid when your handler re-reads the totals.
-- When the dispute is resolved **won**, it puts the money back with a caused `AllocateFunding`. Either
+- When the dispute is resolved **won**, it puts the money back with a caused `AllocateFunding`. If the
+  order was cancelled or expired in the meantime, its allocation is closed and the restored money is
+  recorded as an overpayment instead. Either
   way, once the episode is over it raises `PaymentDisputeClosed`.
 - It never completes, because a payment can be disputed again.
 

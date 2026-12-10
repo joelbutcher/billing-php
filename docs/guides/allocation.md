@@ -240,13 +240,17 @@ dispose of like any other overpayment, rather than paying an order that no longe
 
 What was already allocated stays allocated. `remaining()` still reports the total less what is
 allocated, and `reverse()` still works, so a chargeback on money the order took before it ended is
-handled as usual. Offers past a source's capacity are still refused. Closing a closed allocation
+handled as usual. Winning that dispute afterwards restores the money as an overpayment, since the
+order can no longer take it. Offers past a source's capacity are still refused. Closing a closed allocation
 records nothing.
 
 `OrderSettlementProcess` closes the allocation for you, with a `CloseAllocation` command, when it sees
 `billing.order.cancelled` or `billing.order.expired`. A completed or refunded order's allocation stays open.
-Because the closure is a fact on the allocation's own stream, it settles a race between ending the
-order and money arriving for it, whichever saga or source that money comes from.
+The closure is a fact on the allocation's own stream, so the order of facts on that stream decides
+what counts, whichever saga or source the money comes from: money recorded before
+`billing.allocation.closed` still counts against the order, and money offered after it is an
+overpayment. The close is a saga command, so money allocated between the order ending and the close
+landing still counts against the ended order.
 
 ## Reading the totals
 

@@ -440,9 +440,9 @@ still open when the payment deadline fires, the saga does not ask the order to e
 collecting, so the next credit that settles the claim is allocated and the order is paid. The claim
 ends only with an explicit outcome: paid, released because other money paid the order, or written off.
 If you expire or cancel the order yourself while the claim still has something outstanding, the saga
-does not release it either: the claim stays open, and so does the saga, until you write it off. A
-settlement that still arrives is allocated, and Allocation spills what the closed order cannot take as
-an overpayment for you to give back, so no credit goes unaccounted for.
+does not release it either: the claim stays open, and so does the saga, until you write it off. The
+order's allocation is closed, so a settlement that still arrives is recorded whole as an overpayment
+for you to give back, and no credit goes unaccounted for.
 
 **Writing a claim off.** When you give up the receivable a claim is settling, close the claim with
 `writeOffShortfall()`. It records `billing.balance.shortfall_written_off` with what was `outstanding`, what had

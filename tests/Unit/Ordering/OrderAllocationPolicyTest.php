@@ -6,6 +6,7 @@ namespace JoelButcher\Billing\Tests\Unit\Ordering;
 
 use Brick\Money\Money;
 use DomainException;
+use JoelButcher\Billing\Contracts\Ordering\OrderState;
 use JoelButcher\Billing\Core\Ordering\OrderAllocationPolicy;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -160,6 +161,63 @@ final class OrderAllocationPolicyTest extends TestCase
     {
         yield 'just below' => ['99.99'];
         yield 'just above' => ['100.01'];
+    }
+
+    /**
+     * @param non-empty-string $refunded
+     * @param non-empty-string $allocated
+     * @param non-empty-string $expected
+     */
+    #[Test]
+    #[DataProvider('fundingOfARefundedOrder')]
+    public function aRefundedOrderKeepsWhatItsNewAllocationDoesNotGiveBack(
+        OrderState $from,
+        string $refunded,
+        string $allocated,
+        string $expected,
+    ): void {
+        self::assertTrue(OrderAllocationPolicy::refundedAfterFunding(
+            $from,
+            $this->due(),
+            Money::of($refunded, 'GBP'),
+            Money::of($allocated, 'GBP'),
+        )->isEqualTo(Money::of($expected, 'GBP')));
+    }
+
+    /** @return iterable<string, array{OrderState, non-empty-string, non-empty-string, non-empty-string}> */
+    public static function fundingOfARefundedOrder(): iterable
+    {
+        yield 'a reversed refund of a refunded order gives all of it back' => [
+            OrderState::Refunded,
+            '100.00',
+            '100.00',
+            '0.00',
+        ];
+        yield 'a reversed refund of a refunded order gives part of it back' => [
+            OrderState::Refunded,
+            '100.00',
+            '30.00',
+            '70.00',
+        ];
+        yield 'a reversed refund of a partially refunded order' => [
+            OrderState::PartiallyRefunded,
+            '50.00',
+            '70.00',
+            '30.00',
+        ];
+        yield 'a chargeback of a partially refunded order leaves its refunds' => [
+            OrderState::PartiallyRefunded,
+            '30.00',
+            '20.00',
+            '30.00',
+        ];
+        yield 'new funding of a partially paid order leaves its refunds' => [
+            OrderState::PartiallyPaid,
+            '30.00',
+            '100.00',
+            '30.00',
+        ];
+        yield 'new funding of an unpaid order leaves its refunds' => [OrderState::Placed, '30.00', '100.00', '30.00'];
     }
 
     private function due(): Money

@@ -6,6 +6,7 @@ namespace JoelButcher\Billing\Core\Ordering;
 
 use Brick\Money\Money;
 use DomainException;
+use JoelButcher\Billing\Contracts\Ordering\OrderState;
 
 /**
  * Checks that an amount allocated or refunded against an order fits the state it
@@ -59,6 +60,29 @@ final class OrderAllocationPolicy
         }
 
         self::assertRefundGrows($alreadyRefunded, $refund);
+    }
+
+    /**
+     * The refunded total an order keeps once it is marked as holding `$allocated`.
+     *
+     * A refund the provider reverses gives its allocation back, so an order in a
+     * refund state whose allocation grows has that much less refunded: what it
+     * still counts as refunded is what it was funded less what it now holds. An
+     * order in a refund state whose allocation shrinks was charged back, and its
+     * refunds stand. New funding of an order in no refund state is new money, and
+     * its refunds stand too.
+     */
+    public static function refundedAfterFunding(
+        OrderState $from,
+        Money $funded,
+        Money $refunded,
+        Money $allocated,
+    ): Money {
+        if ($from !== OrderState::PartiallyRefunded && $from !== OrderState::Refunded) {
+            return $refunded;
+        }
+
+        return Money::min($refunded, $funded->minus($allocated));
     }
 
     private static function assertRefundGrows(Money $alreadyRefunded, Money $refund): void

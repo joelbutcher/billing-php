@@ -44,6 +44,7 @@ use JoelButcher\Billing\Core\Ordering\Event\OrderPlaced;
 use JoelButcher\Billing\Core\Ordering\Event\OrderSettlementResumed;
 use JoelButcher\Billing\Core\Ordering\Event\OrderSettlementSuspended;
 use JoelButcher\Billing\Core\Ordering\LineReliefPolicy;
+use JoelButcher\Billing\Core\Ordering\OrderAllocationPolicy;
 use JoelButcher\Billing\Core\Ordering\OrderLifecycle;
 use JoelButcher\Billing\Core\Ordering\OrderPolicy;
 use Psl\Vec;
@@ -111,7 +112,7 @@ final class Order implements OrderAggregateRoot
      */
     private ?Money $funded = null;
 
-    /** The running refunded total the order last recorded. */
+    /** The running refunded total the order last recorded, less any refund reversed since. */
     private ?Money $refunded = null;
 
     private ?OrderTotals $netCredit = null;
@@ -375,8 +376,10 @@ final class Order implements OrderAggregateRoot
 
     /**
      * The running refunded total the order last recorded, which the next
-     * `markPartiallyRefunded()` or `markRefunded()` must exceed. `None` until the
-     * order is first refunded.
+     * `markPartiallyRefunded()` or `markRefunded()` must exceed. A refund the
+     * provider reverses gives its allocation back, and marking the order paid or
+     * partially paid again from a refund state takes that much off the total.
+     * `None` until the order is first refunded.
      *
      * @return Option<Money>
      */
@@ -521,19 +524,33 @@ final class Order implements OrderAggregateRoot
 
     protected function applyOrderMarkedPartiallyPaid(OrderMarkedPartiallyPaid $event): void
     {
-        $this->funded = $this->fundedWith($event->amountAllocated);
+        $this->fund($event->amountAllocated);
         $this->state = OrderState::PartiallyPaid;
     }
 
     protected function applyOrderMarkedPaid(OrderMarkedPaid $event): void
     {
-        $this->funded = $this->fundedWith($event->amountAllocated);
+        $this->fund($event->amountAllocated);
         $this->state = OrderState::Paid;
     }
 
-    private function fundedWith(Money $allocated): Money
+    /**
+     * Folds a new allocation into what the order has been funded and refunded.
+     * Called before the state moves, so a reversed refund is told apart from new
+     * funding by the refund state the order is leaving.
+     */
+    private function fund(Money $allocated): void
     {
-        return $this->refunded === null ? $allocated : $allocated->plus($this->refunded);
+        if ($this->refunded !== null) {
+            $this->refunded = OrderAllocationPolicy::refundedAfterFunding(
+                $this->state,
+                $this->funded ?? $allocated,
+                $this->refunded,
+                $allocated,
+            );
+        }
+
+        $this->funded = $this->refunded === null ? $allocated : $allocated->plus($this->refunded);
     }
 
     protected function applyOrderMarkedUnpaid(OrderMarkedUnpaid $event): void

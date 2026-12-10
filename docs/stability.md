@@ -292,6 +292,9 @@ package may not fit.
 - **A partially refunded order that is charged back is not collected again.** Its settlement process
   closed when it was partially refunded, so after a chargeback takes it back to `partially_paid` no saga
   allocates a later payment to it. Allocate one yourself with `AllocateFunding`, or expire the order.
+  If a provider then reverses one of its refunds, the order cannot tell the allocation that came back
+  from new funding, so it still counts that refund in `refunded()` and `funded()`, and a later refund of
+  the same money is refused.
 - **Some follow-up money movements are yours.** No saga reverses a customer-balance application when
   the order it paid is refunded or charged back, and none disposes of an allocation overpayment
   (refund it, or credit it to the balance). See

@@ -449,6 +449,12 @@ more than `refunded()`, as a redelivered notification would leave it. If the ord
 paid, a refund takes its funding back instead (see [above](#paid-state-driven-by-allocation-applied-by-you)),
 and that funding reversal does not count towards the refunded total.
 
+A refund the provider reverses leaves the total too. Take it out of your running total, as the
+[refunds guide](refunds.md#a-refund-the-provider-reverses) says, and run your paid-state handler. When it
+marks a refunded or partially refunded order paid or partially paid again, the order counts the
+allocation that came back as no longer refunded, so `refunded()` drops by that much and `funded()` stays
+as it was.
+
 ```php
 // on RefundSettled, or LenderAdvanceReturned with AdvanceReturnKind::RefundToLender
 if (in_array($order->state(), [OrderState::Placed, OrderState::PartiallyPaid], true)) {

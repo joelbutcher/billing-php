@@ -21,7 +21,10 @@ use Psl\Iter;
  * and a chargeback of what a partially refunded order still holds takes it back
  * to `PartiallyPaid`. A refund of part of a partially paid order is not a refund
  * state: it takes funding back, so the order stays `PartiallyPaid` or falls back
- * to `Placed`, and the obligation stands until a credit note reduces it.
+ * to `Placed`, and the obligation stands until a credit note reduces it. A
+ * refund the provider reverses gives its allocation back, so a refunded or
+ * partially refunded order follows it to `Paid`, and a refunded one to
+ * `PartiallyPaid` if only part returns.
  *
  * The funded states return to `Placed`, which means "a live obligation with
  * nothing allocated against it". There is no separate `Unpaid` state: a second

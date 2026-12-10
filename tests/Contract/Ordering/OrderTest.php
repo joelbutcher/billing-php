@@ -1688,6 +1688,38 @@ final class OrderTest extends TestCase
     }
 
     #[Test]
+    public function anOrderWhoseRefundIsReversedCanBeRefundedAgain(): void
+    {
+        // 42 paid and refunded; the provider reverses the refund, so the 42 is allocated again.
+        self::scenario()
+            ->given(...self::paidFacts())
+            ->given(new OrderMarkedRefunded(self::gbp('42.00')), new OrderMarkedPaid(self::gbp('42.00')))
+            ->when(static fn(Order $order) => $order->markRefunded(self::gbp('42.00')))
+            ->then(new OrderMarkedRefunded(self::gbp('42.00')))
+            ->andState(static function (Order $order): void {
+                self::assertTrue($order->funded()->expect('the order was funded')->isEqualTo(self::gbp('42.00')));
+                self::assertTrue($order->refunded()->expect('the order was refunded')->isEqualTo(self::gbp('42.00')));
+            });
+    }
+
+    #[Test]
+    public function aReversedRefundLeavesTheRefundsThatStand(): void
+    {
+        // 42 paid, 10 and then 30 refunded (2 held); the 30 is reversed, so 32 is held and 10 stays refunded.
+        self::scenario()
+            ->given(...self::paidFacts())
+            ->given(
+                new OrderMarkedPartiallyRefunded(self::gbp('10.00')),
+                new OrderMarkedRefunded(self::gbp('40.00')),
+                new OrderMarkedPartiallyPaid(self::gbp('32.00')),
+            )
+            ->thenState(static function (Order $order): void {
+                self::assertTrue($order->funded()->expect('the order was funded')->isEqualTo(self::gbp('42.00')));
+                self::assertTrue($order->refunded()->expect('the order was refunded')->isEqualTo(self::gbp('10.00')));
+            });
+    }
+
+    #[Test]
     public function anOrderReportsWhatItWasFundedAndWhatItHasRefunded(): void
     {
         self::scenario()

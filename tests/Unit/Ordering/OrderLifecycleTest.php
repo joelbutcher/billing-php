@@ -11,6 +11,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psl\Iter;
 
 #[CoversClass(OrderLifecycle::class)]
 final class OrderLifecycleTest extends TestCase
@@ -136,7 +137,7 @@ final class OrderLifecycleTest extends TestCase
     public static function unfundedStates(): iterable
     {
         foreach (OrderState::cases() as $state) {
-            if (\in_array($state, [OrderState::PartiallyPaid, OrderState::Paid, OrderState::PartiallyRefunded], true)) {
+            if (Iter\contains([OrderState::PartiallyPaid, OrderState::Paid, OrderState::PartiallyRefunded], $state)) {
                 continue;
             }
 

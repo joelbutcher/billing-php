@@ -35,6 +35,9 @@ final class OrderLifecycleTest extends TestCase
             [OrderState::Paid,              OrderState::Refunded],
             [OrderState::Paid,              OrderState::Completed],
             [OrderState::PartiallyRefunded, OrderState::Refunded],
+            [OrderState::PartiallyRefunded, OrderState::Paid],
+            [OrderState::Refunded,          OrderState::Paid],
+            [OrderState::Refunded,          OrderState::PartiallyPaid],
         ];
     }
 
@@ -82,7 +85,6 @@ final class OrderLifecycleTest extends TestCase
         foreach ([
             OrderState::Cancelled,
             OrderState::Expired,
-            OrderState::Refunded,
             OrderState::Completed,
         ] as $terminal) {
             foreach (OrderState::cases() as $to) {

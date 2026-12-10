@@ -81,8 +81,11 @@ final class OrderLifecycle
                 OrderState::Refunded,
                 OrderState::Completed,
             ],
-            OrderState::PartiallyRefunded => [OrderState::Refunded],
-            OrderState::Cancelled, OrderState::Expired, OrderState::Refunded, OrderState::Completed => [],
+            // A refund the provider reverses restores the allocation it took, and the order
+            // follows its allocation back to paid, or partially paid if only part returns.
+            OrderState::PartiallyRefunded => [OrderState::Refunded, OrderState::Paid],
+            OrderState::Refunded => [OrderState::Paid, OrderState::PartiallyPaid],
+            OrderState::Cancelled, OrderState::Expired, OrderState::Completed => [],
         };
     }
 }

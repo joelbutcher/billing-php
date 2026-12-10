@@ -6,7 +6,7 @@ labels: bug
 
 ## Before you file
 
-- [ ] I searched [open and closed issues](https://github.com/joelbutcher/billing-core-php/issues?q=is%3Aissue) and [pull requests](https://github.com/joelbutcher/billing-core-php/pulls?q=is%3Apr) and found nothing that covers this
+- [ ] I searched [open and closed issues](https://github.com/joelbutcher/billing-php/issues?q=is%3Aissue) and [pull requests](https://github.com/joelbutcher/billing-php/pulls?q=is%3Apr) and found nothing that covers this
 
 <!-- A duplicate is closed with a link to the original. Add what you know there instead. -->
 

@@ -5,7 +5,7 @@ written for any agent; `CLAUDE.md` only imports it.
 
 ## What this is
 
-`joelbutcher/billing-core-php` is a framework-agnostic, event-sourced billing core for PHP 8.4/8.5 (a library,
+`joelbutcher/billing` is a framework-agnostic, event-sourced billing core for PHP 8.4/8.5 (a library,
 not an app). It is built on EventSauce and has nine bounded contexts: Ordering, Payments, Refunds, Allocation,
 CustomerBalance, Ledger, Financing, Settlement and Process (the sagas). It ships no HTTP, database, queue or
 framework code. Consumers implement the ports. `docs/contributing.md` is the full contributor reference, and

@@ -417,7 +417,7 @@ package may not fit.
 
 ## Laravel
 
-A Laravel adapter, `joelbutcher/billing-core-laravel`, is planned as a separate package. It is not
+A Laravel adapter, `joelbutcher/billing-laravel`, is planned as a separate package. It is not
 available yet and no release date is promised. This package will stay framework-free.
 [laravel.md](laravel.md) shows how to wire the core into Laravel yourself in the meantime.
 

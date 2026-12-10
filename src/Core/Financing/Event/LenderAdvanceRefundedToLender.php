@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Core\Financing\Event;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use EventSauce\EventSourcing\Serialization\SerializablePayload;
+use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
@@ -68,6 +69,11 @@ final class LenderAdvanceRefundedToLender implements SerializablePayload, Advanc
     public function returnedAt(): Instant
     {
         return $this->refundedAt;
+    }
+
+    public function kind(): AdvanceReturnKind
+    {
+        return AdvanceReturnKind::RefundToLender;
     }
 
     /**

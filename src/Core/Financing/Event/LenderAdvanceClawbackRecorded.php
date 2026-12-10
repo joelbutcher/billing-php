@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Core\Financing\Event;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use EventSauce\EventSourcing\Serialization\SerializablePayload;
+use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
@@ -63,6 +64,11 @@ final class LenderAdvanceClawbackRecorded implements SerializablePayload, Advanc
     public function returnedAt(): Instant
     {
         return $this->recordedAt;
+    }
+
+    public function kind(): AdvanceReturnKind
+    {
+        return AdvanceReturnKind::Clawback;
     }
 
     /**

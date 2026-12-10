@@ -6,6 +6,7 @@ namespace JoelButcher\Billing\Core\Financing\Event;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
+use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use Psl\Collection\VectorInterface;
@@ -32,4 +33,7 @@ interface AdvanceReturn
     public function orders(): VectorInterface;
 
     public function returnedAt(): Instant;
+
+    /** Whether the lender clawed the money back or the sale was undone. */
+    public function kind(): AdvanceReturnKind;
 }

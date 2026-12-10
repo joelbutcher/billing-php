@@ -232,6 +232,7 @@ final class LenderAdvanceProcessTest extends TestCase
         self::assertTrue($state->commanded->expect('commanded')->isEqualTo(Money::of('120.00', 'GBP')));
         self::assertTrue($state->movedAt->expect('moved at')->isEqualTo(Instant::of(1_700_000_000)));
         self::assertTrue($state->causation->isNone());
+        self::assertTrue($state->kind->isNone(), 'An advance is no return, so it has no return kind.');
     }
 
     #[Test]

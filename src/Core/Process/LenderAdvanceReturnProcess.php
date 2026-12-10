@@ -236,6 +236,7 @@ final class LenderAdvanceReturnProcess implements ProcessManager
             $reversing,
             $return->returnedAt(),
             $causation,
+            $return->kind(),
         );
         $this->state = $this->state->planned($advance, $planned, $remaining);
         $this->announceIfSettled($planned);
@@ -306,6 +307,7 @@ final class LenderAdvanceReturnProcess implements ProcessManager
                 $return->claimed->expect('a resolved return knows what the lender took back'),
                 $return->commanded->expect('a resolved return knows what it reversed'),
                 $return->movedAt->expect('a resolved return knows when it was recorded'),
+                $return->kind->expect('a resolved return knows its kind'),
             ),
         );
     }

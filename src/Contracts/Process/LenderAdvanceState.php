@@ -6,6 +6,7 @@ namespace JoelButcher\Billing\Contracts\Process;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
+use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
@@ -40,6 +41,8 @@ final readonly class LenderAdvanceState
      * @param Option<Instant> $movedAt when the lender's fact said it moved
      * @param Option<non-empty-string> $causation the identity every fact acknowledging this saga's
      *                                            commands must carry back; `None` when it demands none
+     * @param Option<AdvanceReturnKind> $kind for a return, whether the lender clawed the money back
+     *                                        or the sale was undone; `None` for an advance
      */
     public function __construct(
         public Option $advance,
@@ -50,11 +53,12 @@ final readonly class LenderAdvanceState
         public Option $commanded,
         public Option $movedAt,
         public Option $causation,
+        public Option $kind,
     ) {}
 
     public static function fresh(): self
     {
-        return new self(None(), None(), [], [], None(), None(), None(), None());
+        return new self(None(), None(), [], [], None(), None(), None(), None(), None());
     }
 
     /**
@@ -65,6 +69,7 @@ final readonly class LenderAdvanceState
      * @param Money $claimed what the lender said moved, kept even when less could be commanded,
      *                       so the shortfall survives into the notification
      * @param non-empty-string|null $causation the identity the commands demand back, if any
+     * @param AdvanceReturnKind|null $kind the kind of return, for a return; null for an advance
      */
     public function moving(
         LenderAdvanceId $advance,
@@ -74,6 +79,7 @@ final readonly class LenderAdvanceState
         Money $commanded,
         Instant $movedAt,
         ?string $causation = null,
+        ?AdvanceReturnKind $kind = null,
     ): self {
         return new self(
             Some($advance),
@@ -84,6 +90,7 @@ final readonly class LenderAdvanceState
             Some($commanded),
             Some($movedAt),
             Option::from($causation),
+            Option::from($kind),
         );
     }
 
@@ -165,6 +172,7 @@ final readonly class LenderAdvanceState
             $this->commanded,
             $this->movedAt,
             $this->causation,
+            $this->kind,
         );
     }
 }

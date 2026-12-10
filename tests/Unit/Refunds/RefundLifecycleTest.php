@@ -119,7 +119,7 @@ final class RefundLifecycleTest extends TestCase
     public static function transitionsOutOfTerminalStates(): iterable
     {
         foreach (RefundDestination::cases() as $destination) {
-            foreach ([RefundState::Succeeded, RefundState::Failed] as $terminal) {
+            foreach ([RefundState::Failed, RefundState::Reversed] as $terminal) {
                 foreach (RefundState::cases() as $target) {
                     yield "{$destination->value}: {$terminal->value} -> {$target->value}" => [
                         $destination,
@@ -175,5 +175,39 @@ final class RefundLifecycleTest extends TestCase
     private static function ref(string $id): ExternalRef
     {
         return new ExternalRef(Provider::fromString('acme'), 'refund', $id);
+    }
+
+    #[Test]
+    public function aSucceededGatewayRefundCanOnlyBeReversed(): void
+    {
+        foreach (RefundState::cases() as $to) {
+            self::assertSame(
+                $to === RefundState::Reversed,
+                RefundLifecycle::canTransition(RefundDestination::Gateway, RefundState::Succeeded, $to),
+                "succeeded -> {$to->value} on the gateway route",
+            );
+        }
+    }
+
+    #[Test]
+    public function aSucceededBalanceRefundIsFinal(): void
+    {
+        foreach (RefundState::cases() as $to) {
+            self::assertFalse(RefundLifecycle::canTransition(
+                RefundDestination::CustomerBalance,
+                RefundState::Succeeded,
+                $to,
+            ));
+        }
+    }
+
+    #[Test]
+    public function onlyASucceededRefundCanBeReversed(): void
+    {
+        foreach (RefundDestination::cases() as $destination) {
+            foreach ([RefundState::Requested, RefundState::SubmittedToGateway, RefundState::Failed] as $from) {
+                self::assertFalse(RefundLifecycle::canTransition($destination, $from, RefundState::Reversed));
+            }
+        }
     }
 }

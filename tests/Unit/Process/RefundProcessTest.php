@@ -41,15 +41,20 @@ use JoelButcher\Billing\Contracts\Shared\DeadlineId;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\MessageHeaders;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Billing\Core\Allocation\Command\AllocateFunding;
 use JoelButcher\Billing\Core\Allocation\Command\ReverseAllocation;
+use JoelButcher\Billing\Core\Allocation\Event\AllocationOverpaymentDetected;
+use JoelButcher\Billing\Core\Allocation\Event\AllocationRecorded;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationReversed;
 use JoelButcher\Billing\Core\Payments\Event\PaymentInitiated;
 use JoelButcher\Billing\Core\Process\CapturedPaymentSource;
 use JoelButcher\Billing\Core\Process\Notification\RefundOutcomeOverdue;
+use JoelButcher\Billing\Core\Process\Notification\RefundReversalSettled;
 use JoelButcher\Billing\Core\Process\Notification\RefundSettled;
 use JoelButcher\Billing\Core\Process\RefundProcess;
 use JoelButcher\Billing\Core\Refunds\Event\RefundFailed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundRequested;
+use JoelButcher\Billing\Core\Refunds\Event\RefundReversed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSucceeded;
 use JoelButcher\Billing\Tests\Unit\Process\Fixtures\Delivery;
 use LogicException;
@@ -68,6 +73,7 @@ use function Superscript\Monads\Option\Some;
 #[CoversClass(RefundOutcome::class)]
 #[CoversClass(RefundSettled::class)]
 #[CoversClass(RefundOutcomeOverdue::class)]
+#[CoversClass(RefundReversalSettled::class)]
 final class RefundProcessTest extends TestCase
 {
     private const int REQUESTED_AT = Delivery::DEFAULT_RECORDED_AT;
@@ -1098,6 +1104,18 @@ final class RefundProcessTest extends TestCase
             )->message)->kind,
         );
         self::assertSame(
+            ProcessRouteKind::Workflow,
+            RefundProcess::route(self::onRefund(self::REFUND, self::refundReversed(), 'evt-r')->message)->kind,
+        );
+        self::assertSame(
+            ProcessRouteKind::Workflow,
+            RefundProcess::route(self::onAllocation(self::restored('30.00'), 'evt-r')->message)->kind,
+        );
+        self::assertSame(
+            ProcessRouteKind::Workflow,
+            RefundProcess::route(self::onAllocation(self::respilled('30.00'), 'evt-r')->message)->kind,
+        );
+        self::assertSame(
             ProcessRouteKind::None,
             RefundProcess::route(self::deliver(new stdClass(), 'evt-r')->message)->kind,
         );
@@ -1116,6 +1134,9 @@ final class RefundProcessTest extends TestCase
                 RefundFailed::class,
                 AllocationReversed::class,
                 DeadlineFired::class,
+                RefundReversed::class,
+                AllocationRecorded::class,
+                AllocationOverpaymentDetected::class,
             ],
             Vec\keys($correlated),
         );
@@ -1388,5 +1409,287 @@ final class RefundProcessTest extends TestCase
             FactRequest::allocatedBy('captured_payment:' . self::PAYMENT, OrderId::fromString(self::ORDER)),
             self::target($amount),
         );
+    }
+
+    // ------------------------------------------------- A refund reversed after success --
+
+    private const int REVERSED_AT = Delivery::DEFAULT_RECORDED_AT + 7_200;
+
+    private static function refundReversed(): RefundReversed
+    {
+        return new RefundReversed(
+            TransactionId::fromString('txn-reversal'),
+            new GatewayError(Provider::fromString('stripe'), 'card_closed', 'Closed.', false, None()),
+            Instant::of(self::REVERSED_AT),
+        );
+    }
+
+    private static function reverseRefund(RefundProcess $process, string $eventId = 'evt-reversed'): void
+    {
+        $process->handle(self::onRefund(self::REFUND, self::refundReversed(), $eventId));
+    }
+
+    private static function restorationCausation(string $refund = self::REFUND): string
+    {
+        return "{$refund}#refund-restoration";
+    }
+
+    private static function restored(string $amount): AllocationRecorded
+    {
+        return new AllocationRecorded(
+            CapturedPaymentSource::of(PaymentId::fromString(self::PAYMENT)),
+            Money::of($amount, 'GBP'),
+            ObligationRef::forOrder(OrderId::fromString(self::ORDER)),
+        );
+    }
+
+    private static function respilled(string $amount): AllocationOverpaymentDetected
+    {
+        return new AllocationOverpaymentDetected(
+            CapturedPaymentSource::of(PaymentId::fromString(self::PAYMENT)),
+            Money::of($amount, 'GBP'),
+        );
+    }
+
+    /** A refund of 30.00 paid out, its reversal commanded and acknowledged. */
+    private static function settled(): RefundProcess
+    {
+        $process = self::requested();
+        self::succeed($process, '40.00');
+        self::acknowledge($process, '30.00', 'evt-reversal');
+
+        return $process;
+    }
+
+    private static function restorationIn(RefundProcess $process): AllocateFunding
+    {
+        $commands = $process->reaction()->commands();
+        self::assertCount(1, $commands);
+        self::assertSame('alloc-' . self::ORDER, $commands[0]->target->toString());
+        self::assertSame(self::restorationCausation(), $commands[0]->causation->expect('a restoration is caused'));
+        $command = $commands[0]->command;
+        self::assertInstanceOf(AllocateFunding::class, $command);
+
+        return $command;
+    }
+
+    private static function reversalSettled(RefundProcess $process): RefundReversalSettled
+    {
+        $notifications = Vec\filter(
+            $process->reaction()->notifications(),
+            static fn(object $n): bool => $n instanceof RefundReversalSettled,
+        );
+        self::assertCount(1, $notifications);
+        $settled = $notifications[0];
+        self::assertInstanceOf(RefundReversalSettled::class, $settled);
+
+        return $settled;
+    }
+
+    #[Test]
+    public function aReversedRefundRestoresWhatItsReversalTookOut(): void
+    {
+        $process = self::settled();
+
+        self::reverseRefund($process);
+
+        $command = self::restorationIn($process);
+        self::assertTrue($command->source->equals(CapturedPaymentSource::of(PaymentId::fromString(self::PAYMENT))));
+        self::assertTrue($command->offered->isEqualTo(Money::of('30.00', 'GBP')));
+        self::assertTrue($command->capacity->funded->isEqualTo(Money::of('30.00', 'GBP')));
+        self::assertTrue($command->capacity->alreadyAllocated->isZero());
+        self::assertSame([], $process->reaction()->notifications());
+        self::assertSame(RefundOutcome::Restoring, self::refundIn($process)->outcome);
+    }
+
+    #[Test]
+    public function theRestorationSettlesWhenTheStreamRecordsIt(): void
+    {
+        $process = self::settled();
+        self::reverseRefund($process);
+
+        $process->handle(self::onAllocation(self::restored('30.00'), 'evt-restored', self::restorationCausation()));
+
+        $settled = self::reversalSettled($process);
+        self::assertTrue($settled->refund->equals(RefundId::fromString(self::REFUND)));
+        self::assertTrue($settled->order->equals(OrderId::fromString(self::ORDER)));
+        self::assertTrue($settled->refunded->isEqualTo(Money::of('30.00', 'GBP')));
+        self::assertTrue($settled->restored->isEqualTo(Money::of('30.00', 'GBP')));
+        self::assertTrue($settled->excess->isZero());
+        self::assertTrue($settled->reversedAt->isEqualTo(Instant::of(self::REVERSED_AT)));
+        self::assertSame(RefundOutcome::Reversed, self::refundIn($process)->outcome);
+    }
+
+    #[Test]
+    public function aRestorationTheOrderNoLongerHasRoomForSettlesAsAnOverpayment(): void
+    {
+        $process = self::settled();
+        self::reverseRefund($process);
+
+        $process->handle(self::onAllocation(self::restored('10.00'), 'evt-restored', self::restorationCausation()));
+        self::assertSame(RefundOutcome::Restoring, self::refundIn($process)->outcome);
+        self::assertSame([], $process->reaction()->notifications());
+
+        $process->handle(self::onAllocation(self::respilled('20.00'), 'evt-spilled', self::restorationCausation()));
+
+        $settled = self::reversalSettled($process);
+        self::assertTrue($settled->restored->isEqualTo(Money::of('10.00', 'GBP')));
+        self::assertTrue($settled->excess->isEqualTo(Money::of('20.00', 'GBP')));
+        self::assertSame(RefundOutcome::Reversed, self::refundIn($process)->outcome);
+    }
+
+    #[Test]
+    public function allocationFactsThisRestorationDidNotCauseFoldNothing(): void
+    {
+        $process = self::settled();
+        self::reverseRefund($process);
+
+        // The original capture's own fact, and one on another stream, look the same but were not caused here.
+        $process->handle(self::onAllocation(self::restored('30.00'), 'evt-capture'));
+        $process->handle(Delivery::of(
+            self::TYPE,
+            self::restored('30.00'),
+            'evt-elsewhere',
+            AllocationId::fromString('alloc-order-2'),
+            self::PAYMENT,
+            causation: self::restorationCausation(),
+        ));
+        $process->handle(self::onAllocation(
+            new AllocationRecorded(
+                CapturedPaymentSource::of(PaymentId::fromString('payment-2')),
+                Money::of('30.00', 'GBP'),
+                ObligationRef::forOrder(OrderId::fromString(self::ORDER)),
+            ),
+            'evt-other-source',
+            self::restorationCausation(),
+        ));
+
+        self::assertSame([], $process->reaction()->notifications());
+        self::assertSame(RefundOutcome::Restoring, self::refundIn($process)->outcome);
+    }
+
+    #[Test]
+    public function aRedeliveredRestorationFactCountsOnce(): void
+    {
+        $process = self::settled();
+        self::reverseRefund($process);
+        $process->handle(self::onAllocation(self::restored('10.00'), 'evt-restored', self::restorationCausation()));
+
+        $process->handle(self::onAllocation(self::restored('10.00'), 'evt-restored', self::restorationCausation()));
+        $process->handle(self::onAllocation(self::restored('10.00'), 'evt-restored', self::restorationCausation()));
+
+        self::assertSame(RefundOutcome::Restoring, self::refundIn($process)->outcome);
+    }
+
+    #[Test]
+    public function aRestorationFactAfterTheRefundIsReversedChangesNothing(): void
+    {
+        $process = self::settled();
+        self::reverseRefund($process);
+        $process->handle(self::onAllocation(self::restored('30.00'), 'evt-restored', self::restorationCausation()));
+
+        $process->handle(self::onAllocation(self::respilled('30.00'), 'evt-late', self::restorationCausation()));
+
+        self::assertTrue($process->reaction()->isEmpty());
+    }
+
+    #[Test]
+    public function aRedeliveredReversalCommandsNothingAgain(): void
+    {
+        $process = self::settled();
+        self::reverseRefund($process);
+
+        self::reverseRefund($process, 'evt-reversed-again');
+
+        self::assertTrue($process->reaction()->isEmpty());
+    }
+
+    #[Test]
+    public function aReversalOfARefundThatHadNothingToReverseRestoresNothing(): void
+    {
+        $process = self::requested();
+        self::succeed($process, '0.00');
+
+        self::reverseRefund($process);
+
+        self::assertSame([], $process->reaction()->commands());
+        $settled = self::reversalSettled($process);
+        self::assertTrue($settled->refunded->isEqualTo(Money::of('30.00', 'GBP')));
+        self::assertTrue($settled->restored->isZero());
+        self::assertTrue($settled->excess->isZero());
+        self::assertSame(RefundOutcome::Reversed, self::refundIn($process)->outcome);
+    }
+
+    #[Test]
+    public function aReversalWhileTheAllocationReversalIsInFlightIsAppliedAfterIt(): void
+    {
+        $process = self::requested();
+        self::succeed($process, '40.00');
+
+        self::reverseRefund($process);
+        self::assertTrue($process->reaction()->isEmpty());
+        self::assertSame(RefundOutcome::Reversing, self::refundIn($process)->outcome);
+
+        self::acknowledge($process, '30.00', 'evt-reversal');
+
+        self::assertCount(1, Vec\filter(
+            $process->reaction()->notifications(),
+            static fn(object $n): bool => $n instanceof RefundSettled,
+        ));
+        self::assertTrue(self::restorationIn($process)->offered->isEqualTo(Money::of('30.00', 'GBP')));
+    }
+
+    #[Test]
+    public function aReversalDeliveredBeforeThePayoutIsAppliedOnceTheRefundSettles(): void
+    {
+        $process = self::requested();
+
+        self::reverseRefund($process);
+        self::assertTrue($process->reaction()->isEmpty());
+
+        self::succeed($process, '0.00');
+
+        self::assertSame([], $process->reaction()->commands());
+        self::reversalSettled($process);
+        self::assertSame(RefundOutcome::Reversed, self::refundIn($process)->outcome);
+    }
+
+    #[Test]
+    public function aReversalOfARefundThisProcessDoesNotFollowIsIgnored(): void
+    {
+        $process = self::settled();
+
+        $process->handle(self::onRefund('refund-other', self::refundReversed(), 'evt-reversed'));
+
+        self::assertTrue($process->reaction()->isEmpty());
+    }
+
+    #[Test]
+    public function aRestorationFactForARefundStillReversingIsIgnored(): void
+    {
+        $process = self::requested();
+        self::succeed($process, '40.00');
+
+        $process->handle(self::onAllocation(self::restored('30.00'), 'evt-restored', self::restorationCausation()));
+
+        self::assertTrue($process->reaction()->isEmpty());
+        self::assertSame(RefundOutcome::Reversing, self::refundIn($process)->outcome);
+    }
+
+    #[Test]
+    public function anAllocationFactBeforeThePaymentIsKnownIsIgnored(): void
+    {
+        $process = self::process();
+
+        $process->handle(self::onAllocation(self::restored('30.00'), 'evt-restored', self::restorationCausation()));
+
+        self::assertTrue($process->reaction()->isEmpty());
+    }
+
+    #[Test]
+    public function newOutcomesKeepTheirStoredValues(): void
+    {
+        self::assertSame('restoring', RefundOutcome::Restoring->value);
+        self::assertSame('reversed', RefundOutcome::Reversed->value);
     }
 }

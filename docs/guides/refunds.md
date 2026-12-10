@@ -141,11 +141,27 @@ still throws, because `failed` is terminal. Claim the provider's event id throug
 |---|---|---|
 | `requested` | `submitted_to_gateway`, `failed` | `succeeded` |
 | `submitted_to_gateway` | `succeeded`, `failed` | (not reachable) |
-| `succeeded`, `failed` | terminal | terminal |
+| `succeeded` | `reversed` | terminal |
+| `failed`, `reversed` | terminal | terminal |
 
 A provider's success webhook settles a gateway refund from `requested` too: `succeedFromGateway()`
 records `submitted_to_gateway` on the way, under the reference the webhook names, so the table's path
 still holds.
+
+### A refund the provider reverses
+
+A provider can report a refund as succeeded and later as failed, for example when the card it went to
+has been closed. The money is back with the merchant and still owed to the customer. Record it with
+`reverse()`, not `fail()`: the refund did move money, so it is not a failure.
+
+```php
+$refund->reverse($gatewayError, TransactionId::fromString($ids->ulid()), $reversedAt);   // succeeded -> reversed
+```
+
+`reverse()` records `billing.refund.reversed` and is refused unless the refund is a gateway refund in
+`succeeded`. A refund to the customer balance instructs no provider, so it is never reversed. Your
+webhook translator decides which command a failure is from the refund's state: a failure of a pending
+refund is `FailRefund`, a failure of a succeeded one is `ReverseRefund`.
 
 ## Recording what the provider reports
 
@@ -161,6 +177,7 @@ makes the call and persists it.
 | `SucceedRefundFromGateway` | `ExternalRef $providerRef`, `TransactionId $transactionId`, `Instant $occurredAt` | `succeedFromGateway()` |
 | `SucceedRefund` | `TransactionId $transactionId`, `Instant $occurredAt` | `succeed()` |
 | `FailRefund` | `GatewayError $error`, `Instant $failedAt` | `fail()` |
+| `ReverseRefund` | `GatewayError $error`, `TransactionId $transactionId`, `Instant $reversedAt` | `reverse()` |
 
 The commands do not check the lifecycle. A step the refund's state does not allow is refused by the
 aggregate when you handle it, as in the table under [The gateway route](#the-gateway-route).
@@ -235,6 +252,12 @@ The transaction is linked to the original charge's reference and provenanced to 
 `RefundTransactionFactory::forSucceededRefund()` builds the same fact if you need it outside the
 aggregate.
 
+A reversed refund keeps its refund transaction, and `reversalTransaction()` returns a second one that
+takes it back out: a `refund_reversal`, posted Dr `gateway_clearing:{provider}`, Cr `refunds`, with
+the same amount, charge reference and provenance. It carries the tax the refund stated, so that tax is
+owed again (Cr `tax_liability:{code}`). Post both. `RefundTransactionFactory::forReversedRefund()`
+builds it outside the aggregate.
+
 ### Refunding a taxed supply
 
 When the refund gives back part of a taxed sale, state the tax inside it. Pass three things on
@@ -296,6 +319,11 @@ pass, so read the position under the same lock or transaction that records the r
    amounts.
 5. If the window passes with no answer, it raises `RefundOutcomeOverdue`. It concludes nothing about
    the money, because only the gateway knows whether it left.
+6. On `billing.refund.reversed`, once the refund's own reversal has settled, it offers what that reversal
+   took out back to the order with a caused `AllocateFunding`, and raises `RefundReversalSettled` when
+   Allocation has accounted for it. A reversal that arrives earlier waits for the refund to settle. If
+   the order was paid another way in the meantime, Allocation records the surplus as an overpayment,
+   which the notification reports as `excess`.
 
 The reversal is a *caused* command. Your effect applier must apply it inside
 `CausationContext::within()` so the resulting `billing.allocation.reversed` carries the `causation_id` the saga
@@ -304,8 +332,14 @@ is waiting for. Without that, the saga never recognises the reversal and stalls.
 
 Moving the order into a refunded state is your handler's job. When `RefundSettled` arrives, update your
 running refunded total and call `markPartiallyRefunded(Money)` or `markRefunded(Money)` on the order with
-the cumulative amount. Note that `partially_refunded` can only move on to `refunded`. See
+the cumulative amount. Note that a further refund moves `partially_refunded` only on to `refunded`. See
 [Ordering](ordering.md) for the exact rules.
+
+When `RefundReversalSettled` arrives, the refund is no longer a refund. Take its `refunded` amount,
+what the refund was for, out of your running refunded total and out of the already-refunded total you
+supply to `ChargeRefundability`, then run your paid-state handler: the order follows its restored allocation from
+`refunded` or `partially_refunded` back to `paid`, or from `refunded` to `partially_paid` if only part
+came back. How to pay the customer what they are still owed is yours to decide.
 
 ## Events
 
@@ -315,6 +349,7 @@ the cumulative amount. Note that `partially_refunded` can only move on to `refun
 | `billing.refund.submitted_to_gateway` | The provider acknowledged the instruction |
 | `billing.refund.succeeded` | The money went back (or onto stored balance) |
 | `billing.refund.failed` | The provider declined it |
+| `billing.refund.reversed` | The provider failed it after it succeeded; the money is back |
 
 See [Event names](../reference/event-names.md) for the full catalogue.
 
@@ -328,7 +363,8 @@ See [Event names](../reference/event-names.md) for the full catalogue.
 | `succeed()` on a gateway refund still in `requested` | `DomainException` | The provider has to take the instruction first; a webhook uses `succeedFromGateway()` |
 | `succeedFromGateway()` naming a different reference from the one recorded | `DomainException` | The report is about another refund at the provider |
 | `succeedFromGateway()` on a balance refund | `DomainException` | No provider was instructed |
-| Any other step after `succeeded` or `failed` | `DomainException` | Both are terminal; a repeat of a recorded acknowledgement or success changes nothing |
+| `reverse()` on a refund that has not succeeded, or on a balance refund | `DomainException` | Only money that went back through a provider can come back |
+| Any other step after `succeeded`, `failed` or `reversed` | `DomainException` | A repeat of a recorded acknowledgement or success changes nothing, even after a reversal; a repeated reversal or failure is refused, so claim the provider's event id first |
 
 Assert the `DomainException` cases with `AggregateScenario::thenFailsWith()`. See [Testing](../testing.md).
 

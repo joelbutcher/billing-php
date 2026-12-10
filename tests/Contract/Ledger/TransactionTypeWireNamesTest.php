@@ -31,6 +31,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PriceReduction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PrincipalRemittance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PrincipalTaxRemittance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToBalance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToLender;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferFromOperating;
@@ -84,6 +85,7 @@ final class TransactionTypeWireNamesTest extends TestCase
         yield 'goodwill_credit' => ['goodwill_credit', new GoodwillCredit()];
         yield 'credit_note' => ['credit_note', new CreditNote()];
         yield 'refund_to_balance' => ['refund_to_balance', new RefundToBalance()];
+        yield 'refund_reversal' => ['refund_reversal', new RefundReversal()];
         yield 'fee_reversal' => ['fee_reversal', new FeeReversal()];
         yield 'payout_reversal' => ['payout_reversal', new PayoutReversal()];
         yield 'transfer_to_operating' => ['transfer_to_operating', new TransferToOperating()];

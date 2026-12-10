@@ -27,6 +27,11 @@ use Psl\Iter;
  * under the provider's reference. An acknowledgement or a success that repeats the
  * reference already recorded is moot ({@see self::alreadyRecorded()}), so it changes
  * nothing.
+ *
+ * A provider can also fail a refund after reporting it succeeded, when the money comes
+ * back to the merchant. That is {@see RefundState::Reversed}, reached only from
+ * `Succeeded` and only on the gateway route: a balance refund instructs no provider, so
+ * nothing can send its money back.
  */
 final class RefundLifecycle
 {
@@ -71,7 +76,11 @@ final class RefundLifecycle
                 RefundDestination::CustomerBalance => [RefundState::Succeeded],
             },
             RefundState::SubmittedToGateway => [RefundState::Succeeded, RefundState::Failed],
-            RefundState::Succeeded, RefundState::Failed => [],
+            RefundState::Succeeded => match ($destination) {
+                RefundDestination::Gateway => [RefundState::Reversed],
+                RefundDestination::CustomerBalance => [],
+            },
+            RefundState::Failed, RefundState::Reversed => [],
         };
     }
 }

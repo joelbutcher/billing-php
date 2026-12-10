@@ -23,6 +23,7 @@ use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Refunds\Event\RefundFailed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundRequested;
+use JoelButcher\Billing\Core\Refunds\Event\RefundReversed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSubmittedToGateway;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSucceeded;
 use JoelButcher\Billing\Core\Refunds\RefundsEventNames;
@@ -33,6 +34,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psl\Type;
 
+use function Superscript\Monads\Option\None;
 use function Superscript\Monads\Option\Some;
 
 #[CoversNothing]
@@ -118,6 +120,15 @@ final class RefundEventSerializationTest extends TestCase
                 Instant::of(1_750_000_000),
             ),
             'billing.refund.failed',
+        ];
+
+        yield 'reversed' => [
+            new RefundReversed(
+                TransactionId::fromString('txn-2'),
+                new GatewayError(Provider::fromString('stripe'), 'card_closed', 'Closed.', false, None()),
+                Instant::of(1_750_000_100),
+            ),
+            'billing.refund.reversed',
         ];
     }
 

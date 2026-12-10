@@ -199,6 +199,7 @@ final class LedgerPayloadTest extends TestCase
             'write_off',
             'fee_reversal',
             'payout_reversal',
+            'refund_reversal',
         ] as $wireName) {
             yield $wireName => [$wireName];
         }

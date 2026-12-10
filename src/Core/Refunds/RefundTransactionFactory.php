@@ -12,6 +12,7 @@ use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToBalance;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Refunds\RefundDestination;
@@ -54,6 +55,32 @@ final class RefundTransactionFactory
             $charge,
             new Provenance(ProvenanceType::Refund, $refundId->value),
             $occurredAt,
+            $taxes,
+        );
+    }
+
+    /**
+     * The {@see RefundReversal} a reversed gateway refund contributes: the refund taken
+     * back out of the books, linked to the same charge and stamped with the same refund
+     * provenance. It carries the tax the refund relieved, so that tax is owed again.
+     *
+     * @param list<TaxTotal> $taxes the tax the refund stated; none for an untaxed refund
+     */
+    public static function forReversedRefund(
+        RefundId $refundId,
+        ExternalRef $charge,
+        Money $amount,
+        TransactionId $transactionId,
+        Instant $reversedAt,
+        array $taxes = [],
+    ): Transaction {
+        return new Transaction(
+            $transactionId,
+            new RefundReversal(),
+            $amount,
+            $charge,
+            new Provenance(ProvenanceType::Refund, $refundId->value),
+            $reversedAt,
             $taxes,
         );
     }

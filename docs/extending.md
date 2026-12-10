@@ -525,7 +525,7 @@ post, override both, or a returned fee is credited to an account its fee was nev
 `policyFor($type)` tells you which policy a type resolves to.
 
 Five shipped types, `Refund`, `RefundToBalance`, `RefundToLender`, `CreditNote` and `PriceReduction`,
-implement `ReversesSupply`, and one, `AdditionalCharge`, implements `RecordsSupply`. Only a type that
+implement `ReversesSupply`, and two, `AdditionalCharge` and `RefundReversal`, implement `RecordsSupply`. Only a type that
 implements one of them may carry a per-code tax breakdown (`Transaction::$taxes`); the constructor
 refuses a breakdown on any other type. `DefaultPostingPolicy` splits such a transaction's income side
 into the net and each code's tax: debited to `taxLiability($code)` for a reversal, credited for a charge.

@@ -6,6 +6,7 @@ namespace JoelButcher\Billing\Core\Refunds;
 
 use JoelButcher\Billing\Core\Refunds\Event\RefundFailed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundRequested;
+use JoelButcher\Billing\Core\Refunds\Event\RefundReversed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSubmittedToGateway;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSucceeded;
 
@@ -26,5 +27,6 @@ final class RefundsEventNames
         RefundSubmittedToGateway::class => 'billing.refund.submitted_to_gateway',
         RefundSucceeded::class => 'billing.refund.succeeded',
         RefundFailed::class => 'billing.refund.failed',
+        RefundReversed::class => 'billing.refund.reversed',
     ];
 }

@@ -33,6 +33,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PriceReduction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PrincipalRemittance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PrincipalTaxRemittance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToBalance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToLender;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferFromOperating;
@@ -214,6 +215,7 @@ final class TransactionTypeNames
             new RefundToLender(),
             new CommissionClawback(),
             new PriceReduction(),
+            new RefundReversal(),
         );
     }
 

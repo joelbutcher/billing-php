@@ -446,6 +446,24 @@ Feature: Process managers coordinate across contexts
     Then an overpayment of "100.00" GBP is detected
     And the collected order state is "paid"
 
+  Scenario: A refund the provider reverses restores the allocation and the order is paid again
+    The provider can fail a refund after it paid out, when the card it went to is closed.
+    The money is back with the merchant, so what the refund took out of the order's
+    allocation is put back, and the order follows its allocation back to paid. The
+    customer is still owed the money: how to pay them is yours to decide.
+
+    Given an order of "900.00" GBP awaiting payment
+    And a card payment of "900.00" GBP captured for that order
+    And a refund of "900.00" GBP is requested against that payment
+    And the gateway pays the refund out
+    And the allocation confirms the reversal
+    And the collected order state is "refunded"
+    When the provider reverses the refund
+    And the allocation confirms the restoration
+    Then the order's allocation has "0.00" GBP remaining
+    And the refund reversal is settled with "900.00" GBP restored
+    And the collected order state is "paid"
+
   Scenario: A refunded order never starts collecting again
     Given an order of "900.00" GBP awaiting payment
     And a card payment of "900.00" GBP captured for that order

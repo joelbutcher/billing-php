@@ -972,7 +972,7 @@ Your command handler has to translate every command the sagas you run can emit. 
 | `ApplyBalanceToOrder` | `OrderSettlementProcess` | `CustomerBalanceId` | `$balance->applyToOrder($c->orderId, $c->amount, $effect->key->value)`, which returns a `Result` (below) |
 | `RecordBalanceShortfall` | `OrderSettlementProcess` | `CustomerBalanceId` | `$balance->recordShortfall($c->orderId, $c->amount)` |
 | `ReleaseBalanceShortfall` | `OrderSettlementProcess` | `CustomerBalanceId` | `$balance->releaseShortfall($c->orderId, $c->reason)` |
-| `AllocateFunding` | `OrderSettlementProcess`, `AuthCaptureProcess`, `DirectDebitCollectionProcess`, `LenderAdvanceProcess`, `ChargebackProcess` (caused, when a dispute is won) | `AllocationId` | `$allocation->allocate($c->source, $c->offered, $c->capacity)` |
+| `AllocateFunding` | `OrderSettlementProcess`, `AuthCaptureProcess`, `DirectDebitCollectionProcess`, `LenderAdvanceProcess`, `ChargebackProcess` (caused, when a dispute is won), `RefundProcess` (caused, when the provider reverses a refund) | `AllocationId` | `$allocation->allocate($c->source, $c->offered, $c->capacity)` |
 | `CloseAllocation` | `OrderSettlementProcess`, when the order is cancelled or expires | `AllocationId` | `$allocation->close()` |
 | `ReverseAllocation` | `RefundProcess`, `ChargebackProcess` and `LenderAdvanceReturnProcess` (all caused) | `AllocationId` | `$allocation->reverse($c->source, $c->obligation, $c->amount)` |
 | `VoidAuthorization` | `AuthCaptureProcess` | `PaymentId` | release the hold at the provider (`SupportsAuthorizeCapture::void()`), then `$payment->void($c->authorization)` |

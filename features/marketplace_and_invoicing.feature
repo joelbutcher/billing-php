@@ -219,14 +219,12 @@ Feature: Marketplace splits, business invoicing, foreign currency and webhook re
     When the provider's late acknowledgement of refund "ref-1" arrives
     Then refund "ref-1" has succeeded
 
-  @gap
-  Scenario: A refund the provider fails after reporting success is recorded as failed
+  Scenario: A refund the provider fails after reporting success is recorded as reversed
     A provider can report a refund as succeeded and later as failed, when the
     card it went to has been closed. The money is back with the merchant and
-    still owed to the customer. A succeeded refund is final, and the core has
-    no reversal of one yet, so the failure is refused. A proposed
-    `refund.reversed` event posts a proposed `refund_reversal` transaction
-    type, which takes the posted refund back out of the books.
+    still owed to the customer. The refund is recorded as reversed rather than
+    failed, because it did move money: its refund stays in the books, and a
+    `refund_reversal` transaction takes it back out.
 
     Given a business ledger on the merchant chart
     And a "50.00" GBP refund "ref-1" is requested against card charge "ch_1"
@@ -234,6 +232,7 @@ Feature: Marketplace splits, business invoicing, foreign currency and webhook re
     And the provider's refund-succeeded webhook for "ref-1" arrives
     And the merchant posts succeeded refund "ref-1"
     When the provider's refund-failed webhook for "ref-1" arrives
-    Then refund "ref-1" has failed after succeeding
+    And the merchant posts the reversal of refund "ref-1"
+    Then refund "ref-1" has been reversed
     And the marketplace books show "refunds" at "0.00" GBP
     And the marketplace books show "gateway_clearing:stripe" at "0.00" GBP

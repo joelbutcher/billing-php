@@ -36,6 +36,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PayoutReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PriceReduction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PrincipalRemittance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToBalance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferFromOperating;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferToOperating;
@@ -94,6 +95,7 @@ final class DefaultPostingPolicyTest extends TestCase
             'accounts_receivable',
         ];
         yield 'refund' => [new Refund(), self::PROVIDER, 'refunds', 'gateway_clearing:stripe'];
+        yield 'refund reversal' => [new RefundReversal(), self::PROVIDER, 'gateway_clearing:stripe', 'refunds'];
         yield 'chargeback' => [new Chargeback(), self::PROVIDER, 'chargebacks', 'gateway_clearing:stripe'];
         yield 'chargeback reversal' => [
             new ChargebackReversal(),
@@ -429,6 +431,23 @@ final class DefaultPostingPolicyTest extends TestCase
                 'Cr tax_liability:VAT_STD 20.00',
                 'Cr tax_liability:VAT_RED 6.00',
             ],
+            self::lines($entry),
+        );
+    }
+
+    /**
+     * A reversed refund stands the sale again: the clearing account takes the gross back,
+     * and the tax the refund relieved is owed once more.
+     */
+    #[Test]
+    public function aReversedTaxedRefundRaisesTheTaxItRelieved(): void
+    {
+        $entry = $this->policy->post($this->taxed(new RefundReversal(), '120.00', [
+            new TaxTotal('LEVY', Money::of('20.00', 'GBP')),
+        ]), $this->chart);
+
+        self::assertSame(
+            ['Dr gateway_clearing:stripe 120.00', 'Cr refunds 100.00', 'Cr tax_liability:LEVY 20.00'],
             self::lines($entry),
         );
     }

@@ -285,7 +285,8 @@ package may not fit.
 - **Mandates belong to a payment, not a customer.** A mandate reference is attached to a single
   direct-debit payment. There is no customer-level mandate lifecycle.
 - **An order records one step of partial refunding.** Refund states can only be reached from `paid`,
-  and `partially_refunded` can only move on to `refunded`. A partially paid order has no refunded
+  and a further refund moves `partially_refunded` only on to `refunded` (a refund the provider
+  reverses can take it back to `paid`). A partially paid order has no refunded
   state, a completed order refuses a refund, and further partial refunds do not change the order's
   state; keep the running total in your projection. An order funded by two sources therefore cannot
   record both being given back (a deposit refunded and a lender's advance returned): the money and the
@@ -361,8 +362,12 @@ package may not fit.
 - **A reserved withdrawal has no cancel.** The only release is `failWithdrawal()`, which needs a
   `GatewayError`. If the gateway is never called, the reservation stays until you record one.
 - **A paid withdrawal cannot be undone.** A provider refund that later turns from succeeded to failed
-  cannot be recorded once the withdrawal is paid, and nothing reverses a posted `balance_payout`.
-  `Refund` behaves the same way.
+  cannot be recorded once the withdrawal is paid, and nothing reverses a posted `balance_payout`. A
+  gateway `Refund` can be reversed with `reverse()`; a withdrawal cannot.
+- **A reversed refund stays in your refunded total until you take it out.** `RefundReversalSettled`
+  tells you when; the already-refunded total you supply to `ChargeRefundability` must drop by it.
+  Reversing an agency placement's refund, and restoring a line-itemised allocation, are not handled:
+  the restoration allocates at order level.
 - **A top-up that named no charge cannot be withdrawn.** A withdrawal must name a charge the balance
   was credited from with `CreditOrigin::prepaymentFor($payment, $charge)`. Prepayments credited with
   `CreditOrigin::of(CreditSource::Prepayment)` or `prepaymentFor($payment)` alone, including every one

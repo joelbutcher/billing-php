@@ -38,6 +38,8 @@ final readonly class PendingRefund
      * @param Option<Instant> $paidOutAt when the gateway said the money left
      * @param Option<non-empty-string> $causation the identity this refund's reversal facts must carry back —
      *                                           see {@see self::isCausedBy()}
+     * @param Option<Instant> $reversedAt when the provider reversed the refund after it succeeded
+     * @param Option<PendingMovement> $restoration the allocation being given back after that reversal
      */
     public function __construct(
         public RefundId $refund,
@@ -49,6 +51,8 @@ final readonly class PendingRefund
         public Option $reversed,
         public Option $paidOutAt,
         public Option $causation = new None(),
+        public Option $reversedAt = new None(),
+        public Option $restoration = new None(),
     ) {}
 
     public static function of(RefundId $refund, Money $requested): self
@@ -69,6 +73,8 @@ final readonly class PendingRefund
             $this->reversed,
             $this->paidOutAt,
             $this->causation,
+            reversedAt: $this->reversedAt,
+            restoration: $this->restoration,
         );
     }
 
@@ -88,6 +94,8 @@ final readonly class PendingRefund
             $this->reversed,
             $this->paidOutAt,
             $this->causation,
+            reversedAt: $this->reversedAt,
+            restoration: $this->restoration,
         );
     }
 
@@ -111,6 +119,8 @@ final readonly class PendingRefund
             $this->movement,
             $this->reversed,
             Some($paidOutAt),
+            reversedAt: $this->reversedAt,
+            restoration: $this->restoration,
         );
     }
 
@@ -142,6 +152,8 @@ final readonly class PendingRefund
             Some($reversed),
             Some($paidOutAt),
             Some($causation),
+            reversedAt: $this->reversedAt,
+            restoration: $this->restoration,
         );
     }
 
@@ -160,6 +172,8 @@ final readonly class PendingRefund
             $this->movement,
             Some(Money::zero($paidOut->getCurrency())),
             Some($paidOutAt),
+            reversedAt: $this->reversedAt,
+            restoration: $this->restoration,
         );
     }
 
@@ -176,6 +190,8 @@ final readonly class PendingRefund
             $this->reversed,
             $this->paidOutAt,
             $this->causation,
+            reversedAt: $this->reversedAt,
+            restoration: $this->restoration,
         );
     }
 
@@ -205,6 +221,8 @@ final readonly class PendingRefund
             $this->reversed,
             $this->paidOutAt,
             $this->causation,
+            reversedAt: $this->reversedAt,
+            restoration: $this->restoration,
         );
     }
 
@@ -220,6 +238,114 @@ final readonly class PendingRefund
     {
         return $causation !== null
         && $this->causation->isSomeAnd(static fn(string $held): bool => $held === $causation);
+    }
+
+    /**
+     * The provider reversed this refund at `$reversedAt`. Remembered whatever stage the
+     * refund is at, because the allocation can be given back only once its own reversal
+     * has settled.
+     */
+    public function reversedByProvider(Instant $reversedAt): self
+    {
+        return new self(
+            $this->refund,
+            $this->outcome,
+            $this->requested,
+            $this->deadline,
+            $this->allocation,
+            $this->movement,
+            $this->reversed,
+            $this->paidOutAt,
+            $this->causation,
+            Some($reversedAt),
+            $this->restoration,
+        );
+    }
+
+    /** True once the provider has reversed this refund, whether or not the allocation is back. */
+    public function isReversedByProvider(): bool
+    {
+        return $this->reversedAt->isSome();
+    }
+
+    /** True when the provider reversed a refund whose own reversal has settled: time to give it back. */
+    public function awaitsRestoration(): bool
+    {
+        return $this->outcome === RefundOutcome::Settled && $this->isReversedByProvider();
+    }
+
+    /** What this refund's reversal took out is being offered back to the order. */
+    public function restoring(PendingMovement $restoration): self
+    {
+        return new self(
+            $this->refund,
+            RefundOutcome::Restoring,
+            $this->requested,
+            $this->deadline,
+            $this->allocation,
+            $this->movement,
+            $this->reversed,
+            $this->paidOutAt,
+            $this->causation,
+            $this->reversedAt,
+            Some($restoration),
+        );
+    }
+
+    /**
+     * Fold one Allocation fact into the restoration, reversing the refund once the whole
+     * amount offered back is accounted for.
+     *
+     * @param callable(PendingMovement): PendingMovement $accounting
+     */
+    public function accountRestoration(callable $accounting): self
+    {
+        $restoration = $this->restoration->expect('a restoring refund always holds its restoration');
+        $accounted = $accounting($restoration);
+
+        return new self(
+            $this->refund,
+            $accounted->isAccounted() ? RefundOutcome::Reversed : $this->outcome,
+            $this->requested,
+            $this->deadline,
+            $this->allocation,
+            $this->movement,
+            $this->reversed,
+            $this->paidOutAt,
+            $this->causation,
+            $this->reversedAt,
+            Some($accounted),
+        );
+    }
+
+    /** Reversed with nothing to give back: the refund's own reversal took nothing out. */
+    public function reversedWithNothingToRestore(): self
+    {
+        return new self(
+            $this->refund,
+            RefundOutcome::Reversed,
+            $this->requested,
+            $this->deadline,
+            $this->allocation,
+            $this->movement,
+            $this->reversed,
+            $this->paidOutAt,
+            $this->causation,
+            $this->reversedAt,
+            $this->restoration,
+        );
+    }
+
+    /** True while what the refund took out is being given back, unacknowledged. */
+    public function isRestoring(): bool
+    {
+        return $this->outcome === RefundOutcome::Restoring;
+    }
+
+    /** True once the restoration has been accounted for, or there was nothing to restore. */
+    public function isReversed(): bool
+    {
+        return $this->outcome === RefundOutcome::Reversed;
     }
 
     /** True while a commanded reversal is still outstanding. */

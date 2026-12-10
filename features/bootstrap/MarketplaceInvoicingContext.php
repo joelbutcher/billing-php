@@ -638,9 +638,8 @@ final class MarketplaceInvoicingContext implements Context
     }
 
     /**
-     * A failure after success must also take the posted refund back out of the
-     * books. The core has no reversal of a succeeded refund yet, so the failure is
-     * refused and kept, and nothing is posted.
+     * A provider's failure is a decline while the refund is pending, and a reversal
+     * once it has succeeded: the translator reads which from the refund's state.
      */
     #[When("the provider's refund-failed webhook for :refund arrives")]
     public function theRefundFailedWebhookArrives(string $refund): void
@@ -653,11 +652,23 @@ final class MarketplaceInvoicingContext implements Context
             None(),
         );
 
+        $target = $this->refund($refund);
+
         try {
-            $this->refund($refund)->fail($error, self::at('2027-01-25'));
+            if ($target->state() === RefundState::Succeeded) {
+                $target->reverse($error, $this->nextTransactionId(), self::at('2027-01-25'));
+            } else {
+                $target->fail($error, self::at('2027-01-25'));
+            }
         } catch (DomainException $refusal) {
             $this->refusal = $refusal;
         }
+    }
+
+    #[When('the merchant posts the reversal of refund :refund')]
+    public function theMerchantPostsTheReversal(string $refund): void
+    {
+        $this->post($this->refund($refund)->reversalTransaction()->expect('a reversed refund yields its reversal'));
     }
 
     #[Then('refund :refund has succeeded')]
@@ -666,10 +677,10 @@ final class MarketplaceInvoicingContext implements Context
         $this->assertRefundState($refund, RefundState::Succeeded);
     }
 
-    #[Then('refund :refund has failed after succeeding')]
-    public function theRefundHasFailedAfterSucceeding(string $refund): void
+    #[Then('refund :refund has been reversed')]
+    public function theRefundHasBeenReversed(string $refund): void
     {
-        $this->assertRefundState($refund, RefundState::Failed);
+        $this->assertRefundState($refund, RefundState::Reversed);
     }
 
     // --- Books ---------------------------------------------------------------

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "ask": [
+      "Edit(/phpstan*.neon*)",
+      "Edit(/phpunit*.xml*)",
+      "Edit(/infection*)",
+      "Edit(/mago.toml)",
+      "Edit(/behat.yml*)",
+      "Edit(/composer.json)",
+      "Edit(/tools/**)",
+      "Edit(/tests/Tooling/**)",
+      "Edit(/.github/**)",
+      "Edit(/tests/Contract/StoredPayloads/Fixtures/**)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/format-php.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/fast-gate.sh",
+            "timeout": 600,
+            "statusMessage": "Running the fast gates"
+          }
+        ]
+      }
+    ]
+  }
+}

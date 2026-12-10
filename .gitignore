@@ -16,7 +16,8 @@ yarn-error.log
 /.idea
 /.fleet
 /.vscode
-/.claude
+/.claude/settings.local.json
+/.claude/worktrees/
 
 # Code sniffer
 .php_cs

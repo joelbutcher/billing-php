@@ -1553,10 +1553,12 @@ final class ProcessContext implements Context
         }
 
         if ($allocated->isLessThan($allocation->obligationTotal())) {
-            if (Iter\contains(
-                [OrderState::Placed, OrderState::PartiallyPaid, OrderState::Paid, OrderState::Refunded],
-                $state,
-            )) {
+            if (Iter\contains([
+                OrderState::Placed,
+                OrderState::PartiallyPaid,
+                OrderState::Paid,
+                OrderState::Refunded,
+            ], $state)) {
                 $aggregate->markPartiallyPaid($allocated);
                 $this->deliver(new OrderMarkedPartiallyPaid($allocated), $id);
             }
@@ -1564,10 +1566,12 @@ final class ProcessContext implements Context
             return;
         }
 
-        if (Iter\contains(
-            [OrderState::Placed, OrderState::PartiallyPaid, OrderState::Refunded, OrderState::PartiallyRefunded],
-            $state,
-        )) {
+        if (Iter\contains([
+            OrderState::Placed,
+            OrderState::PartiallyPaid,
+            OrderState::Refunded,
+            OrderState::PartiallyRefunded,
+        ], $state)) {
             $aggregate->markPaid($allocated);
             $this->deliver(new OrderMarkedPaid($allocated), $id);
         }

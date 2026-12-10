@@ -91,7 +91,8 @@ them. Add a new event or type instead, and give any new payload key a default so
 `docs/stability.md`.
 
 Registration checklist (tests fail until each step is done):
-- New event → its context's `{Context}EventNames::MAP`, plus that context's event serialization round-trip test.
+- New event → its context's `{Context}EventNames::MAP`, plus that context's event serialization round-trip test,
+  plus a stored payload fixture in `tests/Contract/StoredPayloads/Fixtures/`. Never edit an existing fixture.
 - New aggregate root → its id in `IdentifierNames::MAP` (Core\Shared) and the root in `AggregateRootNames::MAP`
   (Infra\Shared), pinned in `StoredClassNamesTest`.
 - New `TransactionType` → `TransactionTypeNames::default()` and `TransactionTypeWireNamesTest`.

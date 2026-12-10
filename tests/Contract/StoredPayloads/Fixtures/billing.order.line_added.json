@@ -1,0 +1,29 @@
+{
+    "headers": {
+        "__aggregate_root_id": "order-1",
+        "__aggregate_root_type": "billing.order",
+        "__aggregate_root_version": 1,
+        "__time_of_recording": "2026-01-01 00:00:00.000000+0000",
+        "__time_of_recording_format": "Y-m-d H:i:s.uO",
+        "__event_type": "billing.order.line_added",
+        "__aggregate_root_id_type": "billing.order_id"
+    },
+    "payload": {
+        "line": {
+            "line_id": "line-1",
+            "product_ref": null,
+            "description": "Widget",
+            "quantity": 1,
+            "unit_amount": {
+                "amount": "20.00",
+                "currency": "GBP"
+            },
+            "line_discounts": [],
+            "tax_lines": [],
+            "line_total": {
+                "amount": "20.00",
+                "currency": "GBP"
+            }
+        }
+    }
+}

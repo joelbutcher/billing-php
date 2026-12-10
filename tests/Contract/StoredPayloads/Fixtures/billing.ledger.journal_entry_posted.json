@@ -1,0 +1,45 @@
+{
+    "headers": {
+        "__aggregate_root_id": "ledger-1",
+        "__aggregate_root_type": "billing.ledger",
+        "__aggregate_root_version": 1,
+        "__time_of_recording": "2026-01-01 00:00:00.000000+0000",
+        "__time_of_recording_format": "Y-m-d H:i:s.uO",
+        "__event_type": "billing.ledger.journal_entry_posted",
+        "__aggregate_root_id_type": "billing.ledger_id"
+    },
+    "payload": {
+        "source": {
+            "type": "transaction",
+            "reference": "txn-1"
+        },
+        "occurred_at": {
+            "second": 1750000000,
+            "nano": 0
+        },
+        "lines": [
+            {
+                "account": {
+                    "type": "asset",
+                    "code": "gateway_clearing:stripe"
+                },
+                "amount": {
+                    "amount": "42.00",
+                    "currency": "GBP"
+                },
+                "side": "debit"
+            },
+            {
+                "account": {
+                    "type": "asset",
+                    "code": "accounts_receivable"
+                },
+                "amount": {
+                    "amount": "42.00",
+                    "currency": "GBP"
+                },
+                "side": "credit"
+            }
+        ]
+    }
+}

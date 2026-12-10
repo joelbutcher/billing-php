@@ -1,0 +1,32 @@
+{
+    "headers": {
+        "__aggregate_root_id": "ledger-1",
+        "__aggregate_root_type": "billing.ledger",
+        "__aggregate_root_version": 1,
+        "__time_of_recording": "2026-01-01 00:00:00.000000+0000",
+        "__time_of_recording_format": "Y-m-d H:i:s.uO",
+        "__event_type": "billing.ledger.transaction_recorded",
+        "__aggregate_root_id_type": "billing.ledger_id"
+    },
+    "payload": {
+        "id": "txn-1",
+        "type": "charge",
+        "money": {
+            "amount": "42.00",
+            "currency": "GBP"
+        },
+        "external_ref": {
+            "provider": "stripe",
+            "type": "charge",
+            "id": "ch_txn-1"
+        },
+        "provenance": {
+            "type": "payment",
+            "reference": "pay_txn-1"
+        },
+        "occurred_at": {
+            "second": 1750000000,
+            "nano": 0
+        }
+    }
+}

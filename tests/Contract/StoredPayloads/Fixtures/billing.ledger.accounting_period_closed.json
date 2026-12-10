@@ -1,0 +1,18 @@
+{
+    "headers": {
+        "__aggregate_root_id": "ledger-1",
+        "__aggregate_root_type": "billing.ledger",
+        "__aggregate_root_version": 1,
+        "__time_of_recording": "2026-01-01 00:00:00.000000+0000",
+        "__time_of_recording_format": "Y-m-d H:i:s.uO",
+        "__event_type": "billing.ledger.accounting_period_closed",
+        "__aggregate_root_id_type": "billing.ledger_id"
+    },
+    "payload": {
+        "label": "2026-01",
+        "closes_at": {
+            "second": 1769904000,
+            "nano": 0
+        }
+    }
+}

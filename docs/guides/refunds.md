@@ -367,8 +367,10 @@ is waiting for. Without that, the saga never recognises the reversal and stalls.
 
 Moving the order into a refunded state is your handler's job. When `RefundSettled` arrives, update your
 running refunded total and call `markPartiallyRefunded(Money)` or `markRefunded(Money)` on the order with
-the cumulative amount. Note that a further refund moves `partially_refunded` only on to `refunded`. See
-[Ordering](ordering.md) for the exact rules.
+the cumulative amount. Each further partial refund calls `markPartiallyRefunded()` again with the new
+total. A paid or completed order can be refunded. A refund of an order that is only partially paid takes
+its funding back instead, so recompute its paid state. See [Ordering](ordering.md#refunded-state) for the
+exact rules.
 
 When `RefundReversalSettled` arrives, the refund is no longer a refund. Take its `refunded` amount,
 what the refund was for, out of your running refunded total and out of the already-refunded total you

@@ -1078,8 +1078,9 @@ match (true) {
 };
 ```
 
-Run it on `billing.allocation.recorded`, and after the `PaymentChargedBack` and `LenderAdvanceReturned`
-notifications. **Do not run it on every `billing.allocation.reversed`**: a refund reverses allocation too, and
+Run it on `billing.allocation.recorded` (except for an order in a refund state), after the
+`PaymentChargedBack` notification, after `LenderAdvanceReturned` for a clawback, and when a refund settles
+against an order that is only partially paid. **Do not run it on every `billing.allocation.reversed`**: a refund reverses allocation too, and
 recomputing paid state then would move a paid order to `partially_paid`, after which
 `markPartiallyRefunded()` throws. Refunded state comes from the `RefundSettled` notification.
 Zero gets its own command because `markPartiallyPaid()` refuses a zero amount.
@@ -1096,8 +1097,8 @@ The sagas decide money movements. These steps are left to handlers you write:
 | When | Your handler | Why no saga does it |
 |---|---|---|
 | `billing.order.placed` with a positive amount due | Open the order's allocation ([above](#opening-allocations)) | The allocation id is your naming choice, and your resolver must find it |
-| `billing.allocation.recorded`; `PaymentChargedBack`; `LenderAdvanceReturned` | Recompute paid state ([above](#driving-an-orders-paid-state)) | Paid state is a read of allocation totals, applied to the order |
-| `RefundSettled` | `markPartiallyRefunded()` or `markRefunded()` with the cumulative total | See [guides/ordering.md](guides/ordering.md#refunded-state) |
+| `billing.allocation.recorded`; `PaymentChargedBack`; `LenderAdvanceReturned` for a clawback | Recompute paid state ([above](#driving-an-orders-paid-state)) | Paid state is a read of allocation totals, applied to the order |
+| `RefundSettled`; `LenderAdvanceReturned` for a refund to the lender | `markPartiallyRefunded()` or `markRefunded()` with the cumulative total, or recompute paid state if the order is only partially paid | See [guides/ordering.md](guides/ordering.md#refunded-state) |
 | A refund to stored balance succeeds at your end | Credit the balance (`CreditOrigin::refundToBalance`) and call `succeed()` on the refund | No gateway is involved; see [guides/refunds.md](guides/refunds.md) |
 | `billing.payment.captured` for a payment that funds no order (a top-up) | Credit the customer's balance with `CreditOrigin::prepaymentFor($paymentId, $captured->reference, $captured->gatewayEventId)`, under the payment's `correlation_id` | Which balance a top-up funds is your mapping; the credit is how `PrepaymentChargebackProcess` learns it ([below](#a-top-up-charged-back)) |
 | `billing.balance.chargeback_recovered`; `billing.balance.chargeback_recovery_restored`; `billing.balance.chargeback_owed_settled` | Post `ChargebackRecoveryTransactionFactory::forRecovery()`, `forRestoration()` or `forOwedSettlement()` | Sagas never touch the ledger; see [guides/customer-balance.md](guides/customer-balance.md#the-ledger-side) |
@@ -1873,7 +1874,8 @@ Wiring:
 - [ ] A handler on `billing.order.placed` that opens the order's allocation, and a resolver that returns its id
 - [ ] A handler that turns allocation totals into order paid state, run on `billing.allocation.recorded` and
       after chargebacks and clawbacks (not on every reversal)
-- [ ] A `RefundSettled` handler that marks orders partially refunded or refunded
+- [ ] A `RefundSettled` handler, also run for a refund to the lender, that marks orders partially refunded
+      or refunded
 - [ ] A top-up handler that credits the balance with `CreditOrigin::prepaymentFor()`, naming the payment,
       its captured charge and the capture's gateway event, under the payment's `correlation_id`
 - [ ] `complete()` called on fulfilled orders, so their settlement process can close

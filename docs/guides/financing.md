@@ -225,9 +225,16 @@ One row per lender event. "Allocation effect" is what happens to the orders the 
 | Lender statement and payout | Record the money that reached your bank | `LenderSettlementTransactionFactory::forSettlement()` | `lender_settlement` | None |
 
 Once a return's reversals have landed, `LenderAdvanceReturnProcess` raises `LenderAdvanceReturned`,
-naming the orders that are no longer paid for by that much. Recompute their paid state there, and decide
-whether to ask the customer for another way to pay or to cancel what the order was for. Its `shortfall()`
-is any part of the return the advance no longer had allocated.
+naming the orders that are no longer paid for by that much. Its `kind` says what that means for them:
+
+- `AdvanceReturnKind::Clawback`: the sale stands and the customer still owes what the lender took back.
+  Recompute the orders' paid state, and decide whether to ask the customer for another way to pay or to
+  cancel what the order was for.
+- `AdvanceReturnKind::RefundToLender`: the sale was undone. Add what each order gave back to its
+  refunded total, as for a settled refund, so an order paid by a deposit and an advance becomes
+  `refunded` once both are given back. See [Ordering](ordering.md#refunded-state).
+
+Its `shortfall()` is any part of the return the advance no longer had allocated.
 
 A resume never prompts the customer. Whether they need another way to pay after a decline is your
 decision, so raise it yourself if you want one.

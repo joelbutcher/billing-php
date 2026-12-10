@@ -534,27 +534,22 @@ Feature: Process managers coordinate across contexts
     And an overpayment of "900.00" GBP is detected
     And the collected order state is "cancelled"
 
-  # Scenarios tagged @gap describe what the core should do and does not do yet. The default
-  # run leaves them out; `composer test:gaps` runs them, and each fails on its business
-  # assertion until the behaviour is built.
-
-  @gap
   Scenario: An order paid by a deposit and an advance is refunded once both are given back
     The customer paid a deposit by card and a lender advanced the rest, then the sale is
     undone. The deposit is refunded to the card and the advance is refunded to the lender.
-    The money and the allocation both unwind, but the order's state cannot follow: refund
-    states are reached only from paid, so once the deposit's refund marks the order
-    partially refunded, returning the advance leaves it there. The core has no edge for
-    this yet: a proposed one lets a partially refunded order become refunded when the rest
-    of its funding is given back, by any source.
+    The deposit's refund marks the order partially refunded. The return names itself a
+    refund to the lender, not a clawback, so the consumer adds what it gave back to the
+    order's refunded total, and the order becomes refunded.
 
     Given an order of "900.00" GBP awaiting payment
     And a card payment of "100.00" GBP captured for that order
     And the lender advances "800.00" GBP for that order
-    And the financed order state is "paid"
+    And the allocation confirms the advance and the order is marked paid
+    And the collected order state is "paid"
     And a refund of "100.00" GBP is requested against that payment
     And the gateway pays the refund out
     And the allocation confirms the reversal
+    And the collected order state is "partially_refunded"
     When "800.00" GBP of the advance is refunded to the lender
     And the allocation confirms the reversal
     Then the order's allocation has "900.00" GBP remaining

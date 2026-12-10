@@ -88,7 +88,8 @@ Their string values are permanent. Cases may be added, never renamed.
 The phases the sagas keep are not written into a payload, but they are stored in saga state, so their
 values are permanent in the same way: `SettlementPhase`, `PaymentCollectionPhase`,
 `PaymentCompensationPhase`, `RefundOutcome` and `PrepaymentChargebackPhase` (`unstarted`, `watching`,
-`awaiting_balance`, `recovering`, `recovered`, `restoring`).
+`awaiting_balance`, `recovering`, `recovered`, `restoring`), and `AdvanceReturnKind` (`clawback`,
+`refund_to_lender`), which `LenderAdvanceState::$kind` keeps.
 
 ### Saga state
 
@@ -284,13 +285,9 @@ package may not fit.
   but no saga reverses that line's allocation.
 - **Mandates belong to a payment, not a customer.** A mandate reference is attached to a single
   direct-debit payment. There is no customer-level mandate lifecycle.
-- **An order records one step of partial refunding.** Refund states can only be reached from `paid`,
-  and a further refund moves `partially_refunded` only on to `refunded` (a refund the provider
-  reverses can take it back to `paid`). A partially paid order has no refunded
-  state, a completed order refuses a refund, and further partial refunds do not change the order's
-  state; keep the running total in your projection. An order funded by two sources therefore cannot
-  record both being given back (a deposit refunded and a lender's advance returned): the money and the
-  allocation unwind, but the order's state cannot follow. See [Ordering](guides/ordering.md#refunded-state).
+- **A partially refunded order that is charged back is not collected again.** Its settlement process
+  closed when it was partially refunded, so after a chargeback takes it back to `partially_paid` no saga
+  allocates a later payment to it. Allocate one yourself with `AllocateFunding`, or expire the order.
 - **Some follow-up money movements are yours.** No saga reverses a customer-balance application when
   the order it paid is refunded or charged back, and none disposes of an allocation overpayment
   (refund it, or credit it to the balance). See

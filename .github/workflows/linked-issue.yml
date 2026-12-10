@@ -1,0 +1,68 @@
+name: Linked issue
+
+# CONTRIBUTING.md#issue-first asks for an issue before every pull request. This labels a pull
+# request whose description links no issue (Closes #N, Fixes #N or Refs #N) as needs-issue and
+# comments once with the policy, and removes the label once an issue is linked. It never closes a
+# pull request and never fails: the label is for the maintainer to triage.
+#
+# Threat model: labelling and commenting need a write token, which a fork's pull_request run never
+# gets, so this runs on pull_request_target. It checks out only the base branch, to run the base
+# branch's copy of tools/check-linked-issue.php, and never checks out or runs anything from the pull
+# request. The description is passed through an environment variable and read on stdin, never
+# interpolated into a command. The token can write pull requests and issues, and nothing else.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  linked-issue:
+    name: Pull request links an issue
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.user.type != 'Bot'
+    steps:
+      - name: Check out the base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+
+      - name: Label or unlabel the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          BODY: ${{ github.event.pull_request.body }}
+          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'needs-issue') }}
+        run: |
+          if printf '%s' "$BODY" | php tools/check-linked-issue.php; then
+            if [ "$HAS_LABEL" = "true" ]; then
+              gh pr edit "$NUMBER" --remove-label needs-issue
+            fi
+            exit 0
+          fi
+
+          if [ "$HAS_LABEL" != "true" ]; then
+            gh pr edit "$NUMBER" --add-label needs-issue
+          fi
+
+          marker='<!-- linked-issue -->'
+          if ! gh api "repos/$GH_REPO/issues/$NUMBER/comments" --paginate --jq '.[].body' | grep -qF "$marker"; then
+            gh pr comment "$NUMBER" --body "$marker
+          Thanks for the pull request. This project asks for an issue before every pull request, so the change can be agreed before anyone writes or reviews code: see [Issue first](https://github.com/$GH_REPO/blob/main/CONTRIBUTING.md#issue-first).
+
+          Please link the issue in the description, for example \`Closes #123\`, or open one and link it. Until then this pull request is labelled \`needs-issue\` and may be closed."
+          fi

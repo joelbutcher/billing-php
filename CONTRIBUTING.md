@@ -7,7 +7,8 @@ setup, every command and the rules for changing the core in full.
 
 Pull requests are welcome, but unsolicited pull requests without a related issue and discussion may be
 closed. Open an issue first, describe the change, and wait for it to be agreed before you write the
-code. Link the issue from your pull request.
+code. Link the issue from your pull request with `Closes #N`, `Fixes #N` or `Refs #N`. A pull request
+that links no issue is labelled `needs-issue` automatically.
 
 **Search before you file.** Check [open and closed issues](https://github.com/joelbutcher/billing-core-php/issues?q=is%3Aissue)
 and [pull requests](https://github.com/joelbutcher/billing-core-php/pulls?q=is%3Apr) first. A duplicate

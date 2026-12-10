@@ -103,7 +103,12 @@ final class Order implements OrderAggregateRoot
 
     private ?Instant $placedAt = null;
 
-    /** What the order was last marked funded: the allocated amount it was last marked paid or partially paid with. */
+    /**
+     * What the order has been funded in all, as of the last time it was marked paid
+     * or partially paid: what its allocation held then, plus what it had already
+     * given back. A refund reverses allocation, so the allocation alone undercounts
+     * an order refunded and then funded again.
+     */
     private ?Money $funded = null;
 
     /** The running refunded total the order last recorded. */
@@ -356,6 +361,31 @@ final class Order implements OrderAggregateRoot
     }
 
     /**
+     * What the order has been funded in all: what its allocation held when it was
+     * last marked paid or partially paid, plus everything it has given back since.
+     * A refund is bounded by it, and an order is refunded when its refunded total
+     * reaches it. `None` until the order is first marked funded.
+     *
+     * @return Option<Money>
+     */
+    public function funded(): Option
+    {
+        return Option::from($this->funded);
+    }
+
+    /**
+     * The running refunded total the order last recorded, which the next
+     * `markPartiallyRefunded()` or `markRefunded()` must exceed. `None` until the
+     * order is first refunded.
+     *
+     * @return Option<Money>
+     */
+    public function refunded(): Option
+    {
+        return Option::from($this->refunded);
+    }
+
+    /**
      * The excess this document owed back to the customer at placement, if any,
      * with the tax inside it per code. A process manager turns it into a
      * CustomerBalance credit; the order itself only remembers that it was raised.
@@ -491,14 +521,19 @@ final class Order implements OrderAggregateRoot
 
     protected function applyOrderMarkedPartiallyPaid(OrderMarkedPartiallyPaid $event): void
     {
-        $this->funded = $event->amountAllocated;
+        $this->funded = $this->fundedWith($event->amountAllocated);
         $this->state = OrderState::PartiallyPaid;
     }
 
     protected function applyOrderMarkedPaid(OrderMarkedPaid $event): void
     {
-        $this->funded = $event->amountAllocated;
+        $this->funded = $this->fundedWith($event->amountAllocated);
         $this->state = OrderState::Paid;
+    }
+
+    private function fundedWith(Money $allocated): Money
+    {
+        return $this->refunded === null ? $allocated : $allocated->plus($this->refunded);
     }
 
     protected function applyOrderMarkedUnpaid(OrderMarkedUnpaid $event): void

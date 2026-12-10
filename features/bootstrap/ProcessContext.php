@@ -1603,26 +1603,30 @@ final class ProcessContext implements Context
      */
     private function refundedToLender(OrderId $order): Money
     {
-        $aggregate = $this->orders[$order->value];
-        $due = $aggregate->amountDue()->expect('a funded order has been placed');
+        $funded = $this->orders[$order->value]->funded()->expect('an order the advance funded was marked funded');
 
-        return $due->minus($this->allocations[$order->value]->totalAllocated())->minus(
-            $this->refundedPerOrder[$order->value] ?? Money::zero(self::CURRENCY),
-        );
+        return $funded
+            ->minus($this->allocations[$order->value]->totalAllocated())
+            ->minus($this->refundedPerOrder[$order->value] ?? Money::zero(self::CURRENCY));
     }
 
     /**
-     * The consumer's refunded-state handler: a running refunded total per order, marked refunded
-     * once it reaches the amount due and partially refunded with the running total before that.
+     * The consumer's refunded-state handler: a running refunded total per order, counting each refund
+     * once, marked refunded once it reaches what the order was funded and partially refunded with the
+     * running total before that. A total that has not grown is skipped, since the order refuses it.
      */
     private function recordRefund(OrderId $order, Money $refunded): void
     {
         $aggregate = $this->orders[$order->value];
         $total = ($this->refundedPerOrder[$order->value] ?? Money::zero(self::CURRENCY))->plus($refunded);
         $this->refundedPerOrder[$order->value] = $total;
-        $due = $aggregate->amountDue()->expect('a refunded order has been placed');
+        $funded = $aggregate->funded()->expect('a refunded order was marked funded');
 
-        if ($total->isEqualTo($due)) {
+        if (!$total->isGreaterThan($aggregate->refunded()->unwrapOr(Money::zero(self::CURRENCY)))) {
+            return;
+        }
+
+        if ($total->isEqualTo($funded)) {
             $aggregate->markRefunded($total);
             $this->deliver(new OrderMarkedRefunded($total), $order);
 

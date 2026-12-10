@@ -431,29 +431,41 @@ Refund state is driven by your handler too. Money is given back to the customer 
   back and its allocation has been reversed (see [the refunds guide](refunds.md));
 - a lender's advance refunded to the lender, through `LenderAdvanceReturned` with `kind`
   `AdvanceReturnKind::RefundToLender`. It names the orders, not a figure per order: what each order gave
-  back is what it was funded, less what its allocation still holds, less what you have already counted.
+  back is `funded()`, less what its allocation still holds, less what you have already counted.
 
-Keep a running refunded total per order and call, with that total:
+Keep a running refunded total per order, counting each refund once, and call, with that total:
 
 - `markPartiallyRefunded(Money $refunded)`: more than zero, less than what the order was funded, and more
   than the total it last recorded;
 - `markRefunded(Money $refunded)`: exactly what the order was funded.
 
 Refund states are reached from `paid` and from `completed`. Call `markPartiallyRefunded()` on every
-partial refund, each time with the new running total, and `markRefunded()` when the total reaches what
-the order was funded. A total that does not grow is refused, so a redelivered notification cannot move
-the order twice. If the order is only partially paid, a refund takes its funding back instead (see
-[above](#paid-state-driven-by-allocation-applied-by-you)).
+partial refund, each time with the new running total, and `markRefunded()` when the total reaches
+`funded()`. The order reads back both figures: `funded()` is what it has been funded in all, which a
+refund is bounded by, and `refunded()` is the total it last recorded.
+
+A total that does not grow throws, so count each refund once and skip the call when the total is no
+more than `refunded()`, as a redelivered notification would leave it. If the order is only partially
+paid, a refund takes its funding back instead (see [above](#paid-state-driven-by-allocation-applied-by-you)),
+and that funding reversal does not count towards the refunded total.
 
 ```php
 // on RefundSettled, or LenderAdvanceReturned with AdvanceReturnKind::RefundToLender
 if (in_array($order->state(), [OrderState::Placed, OrderState::PartiallyPaid], true)) {
-    $recomputePaidState($order);   // a funding reversal, not a refund state
-} elseif ($refundedTotal->isEqualTo($order->amountDue()->unwrap())) {
-    $order->markRefunded($refundedTotal);
-} else {
-    $order->markPartiallyRefunded($refundedTotal);
+    $recomputePaidState($order);   // a funding reversal: not counted as refunded
+    return;
 }
+
+$refundedTotal = $refundedSoFar->plus($givenBack);   // your running total, each refund counted once
+$funded = $order->funded()->expect('a refunded order was funded');
+
+if (!$refundedTotal->isGreaterThan($order->refunded()->unwrapOr(Money::zero('GBP')))) {
+    return;                        // already recorded, such as a redelivered notification
+}
+
+$refundedTotal->isEqualTo($funded)
+    ? $order->markRefunded($refundedTotal)
+    : $order->markPartiallyRefunded($refundedTotal);
 ```
 
 ## Events

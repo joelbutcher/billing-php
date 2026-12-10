@@ -1652,6 +1652,60 @@ final class OrderTest extends TestCase
             );
     }
 
+    #[Test]
+    public function anOrderRefundedThenFundedAgainCanStillBeFullyRefunded(): void
+    {
+        // 42 paid, 10 refunded (32 held), a chargeback leaves 20, the customer pays 22 more
+        // (42 held). Refunding the 42 now held makes the running refunded total 52.
+        self::scenario()
+            ->given(...self::paidFacts())
+            ->given(
+                new OrderMarkedPartiallyRefunded(self::gbp('10.00')),
+                new OrderMarkedPartiallyPaid(self::gbp('20.00')),
+                new OrderMarkedPaid(self::gbp('42.00')),
+            )
+            ->when(static fn(Order $order) => $order->markRefunded(self::gbp('52.00')))
+            ->then(new OrderMarkedRefunded(self::gbp('52.00')))
+            ->andState(static function (Order $order): void {
+                self::assertTrue($order->funded()->expect('the order was funded')->isEqualTo(self::gbp('52.00')));
+                self::assertTrue($order->refunded()->expect('the order was refunded')->isEqualTo(self::gbp('52.00')));
+            });
+    }
+
+    #[Test]
+    public function anOrderRefundedThenFundedAgainCanBePartiallyRefundedPastItsAmountDue(): void
+    {
+        // The same history; refunding 35 of the 42 now held makes the running total 45.
+        self::scenario()
+            ->given(...self::paidFacts())
+            ->given(
+                new OrderMarkedPartiallyRefunded(self::gbp('10.00')),
+                new OrderMarkedPartiallyPaid(self::gbp('20.00')),
+                new OrderMarkedPaid(self::gbp('42.00')),
+            )
+            ->when(static fn(Order $order) => $order->markPartiallyRefunded(self::gbp('45.00')))
+            ->then(new OrderMarkedPartiallyRefunded(self::gbp('45.00')));
+    }
+
+    #[Test]
+    public function anOrderReportsWhatItWasFundedAndWhatItHasRefunded(): void
+    {
+        self::scenario()
+            ->given(...self::placedFacts())
+            ->thenState(static function (Order $order): void {
+                self::assertTrue($order->funded()->isNone());
+                self::assertTrue($order->refunded()->isNone());
+            });
+
+        self::scenario()
+            ->given(...self::paidFacts())
+            ->given(new OrderMarkedPartiallyRefunded(self::gbp('10.00')))
+            ->thenState(static function (Order $order): void {
+                self::assertTrue($order->funded()->expect('the order was funded')->isEqualTo(self::gbp('42.00')));
+                self::assertTrue($order->refunded()->expect('the order was refunded')->isEqualTo(self::gbp('10.00')));
+            });
+    }
+
     // --- Completion -------------------------------------------------------
 
     #[Test]

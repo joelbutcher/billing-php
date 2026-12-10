@@ -103,7 +103,11 @@ A state class may gain a field. Usually it has a default, so state saved before 
 rebuilds: have your mapper read a missing key as "not stored yet" rather than as corrupt data. Before
 `v1.0.0`, a beta may instead add a **required** field, when no default would be safe. That release's
 upgrade note says how to backfill the field from your event store, so a saga started before the upgrade
-can still finish after it. See [Serializing state](integration.md#serializing-state).
+can still finish after it. `LenderAdvanceState::$kind` is one: a return's kind cannot be guessed, so
+it is required, and a store backfills it from the event that started the return
+(`billing.lender_advance.clawback_recorded` is `clawback`, `billing.lender_advance.refunded_to_lender`
+is `refund_to_lender`; an advance's own state holds none). See
+[Serializing state](integration.md#serializing-state).
 
 `OrderSettlementState::$shortfall` is a field with a default: state saved before it existed rebuilds as
 `None`. It holds a `ShortfallClaim`, whose fields (`balance`, `amount`, `recorded`, `settled`,

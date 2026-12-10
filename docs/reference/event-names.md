@@ -3,7 +3,7 @@
 Every event the core records is stored under a short, readable name such as `billing.order.placed`.
 That name is what goes into your event store, not the PHP class name. Every name starts with
 `billing.`, so the core's events never collide with your own in a shared event store. This page
-lists all 84 of them, grouped by bounded context.
+lists all 85 of them, grouped by bounded context.
 
 **These names are frozen from `v0.1.0`.** They are storage identifiers: once a stream holds
 `billing.payment.captured`, every future version of the package has to read it back as the same event.

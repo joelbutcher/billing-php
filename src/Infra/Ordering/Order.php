@@ -17,6 +17,7 @@ use JoelButcher\Billing\Contracts\Ordering\OrderLine;
 use JoelButcher\Billing\Contracts\Ordering\OrderOrigin;
 use JoelButcher\Billing\Contracts\Ordering\OrderState;
 use JoelButcher\Billing\Contracts\Ordering\OrderTotals;
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocument;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\CustomerId;
 use JoelButcher\Billing\Contracts\Shared\DeadlineId;
@@ -30,6 +31,7 @@ use JoelButcher\Billing\Core\Ordering\Event\OrderDrafted;
 use JoelButcher\Billing\Core\Ordering\Event\OrderExpired;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdded;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdjusted;
+use JoelButcher\Billing\Core\Ordering\Event\OrderLineCredited;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineRemoved;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPaid;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPartiallyPaid;
@@ -41,8 +43,10 @@ use JoelButcher\Billing\Core\Ordering\Event\OrderPaymentDeadlineSet;
 use JoelButcher\Billing\Core\Ordering\Event\OrderPlaced;
 use JoelButcher\Billing\Core\Ordering\Event\OrderSettlementResumed;
 use JoelButcher\Billing\Core\Ordering\Event\OrderSettlementSuspended;
+use JoelButcher\Billing\Core\Ordering\LineReliefPolicy;
 use JoelButcher\Billing\Core\Ordering\OrderLifecycle;
 use JoelButcher\Billing\Core\Ordering\OrderPolicy;
+use Psl\Vec;
 use Superscript\Monads\Option\Option;
 
 /**
@@ -86,7 +90,18 @@ final class Order implements OrderAggregateRoot
      */
     private array $creditedTaxByLine = [];
 
+    /**
+     * Every relief recorded against this order's own lines, keyed by line id then by
+     * the relief's identity ({@see RelievingDocument::key()}), so a redelivered one is
+     * recognised.
+     *
+     * @var array<string, array<string, OrderLineCredited>>
+     */
+    private array $reliefs = [];
+
     private ?Money $amountDue = null;
+
+    private ?Instant $placedAt = null;
 
     private ?OrderTotals $netCredit = null;
 
@@ -118,11 +133,12 @@ final class Order implements OrderAggregateRoot
      * line from going below zero. Every downstream tax and reporting projection
      * is built on it holding, so it cannot live in a projection.
      *
-     * {@see $position} is supplied by the caller, not queried: the core reads no
-     * projection. Credits already on this order's stream are added to it, so
-     * siblings on the same order are caught here; credits on other documents
-     * against the same line are not, so supply a position read under the same
-     * lock or transaction that records the credit.
+     * {@see $position} is supplied by the caller, not queried: read it from the
+     * original order's {@see self::creditPosition()}. Credits already on this
+     * order's stream are added to it, so siblings on the same note are caught
+     * here. Credits on other documents are counted by the original order: record
+     * this credit there with {@see self::recordLineCredit()} before you persist
+     * this note.
      *
      * @param list<TaxTotal> $taxes the tax credited with `$net`, one entry per code; see {@see CreditNotePolicy::creditLine()}
      * @param non-empty-string $description
@@ -154,6 +170,36 @@ final class Order implements OrderAggregateRoot
         );
 
         $this->recordThat(new OrderCreditLineAdded($line, $position->credits));
+    }
+
+    public function recordLineCredit(LineId $lineId, Money $net, array $taxes, RelievingDocument $relievedBy): void
+    {
+        $recorded = $this->reliefs[$lineId->value][$relievedBy->key()] ?? null;
+
+        // A redelivered relief records nothing, so a handler that failed after persisting
+        // this order can be retried whole.
+        if ($recorded !== null) {
+            LineReliefPolicy::assertRedelivery($recorded, $net, $taxes, $relievedBy);
+
+            return;
+        }
+
+        LineReliefPolicy::assertFits($this->creditPosition($lineId), $net, $taxes);
+
+        $this->recordThat(new OrderLineCredited($lineId, $net, $taxes, $relievedBy));
+    }
+
+    public function creditPosition(LineId $lineId, ?RelievingDocument $before = null): CreditableLine
+    {
+        return LineReliefPolicy::position(
+            $this->state,
+            $this->placedAt,
+            $this->aggregateRootId(),
+            $this->lines,
+            $lineId,
+            Vec\values($this->reliefs[$lineId->value] ?? []),
+            $before,
+        );
     }
 
     public function removeLine(LineId $lineId): void
@@ -372,6 +418,11 @@ final class Order implements OrderAggregateRoot
         }
     }
 
+    protected function applyOrderLineCredited(OrderLineCredited $event): void
+    {
+        $this->reliefs[$event->lineId->value][$event->relievedBy->key()] = $event;
+    }
+
     protected function applyOrderLineRemoved(OrderLineRemoved $event): void
     {
         unset($this->lines[$event->lineId->value]);
@@ -390,6 +441,7 @@ final class Order implements OrderAggregateRoot
     protected function applyOrderPlaced(OrderPlaced $event): void
     {
         $this->amountDue = $event->totals->amountDue;
+        $this->placedAt = $event->placedAt;
         $this->state = OrderState::Placed;
     }
 

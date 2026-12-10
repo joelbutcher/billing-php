@@ -15,6 +15,8 @@ use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\OrderLine;
 use JoelButcher\Billing\Contracts\Ordering\OrderOrigin;
 use JoelButcher\Billing\Contracts\Ordering\OrderTotals;
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocument;
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocumentType;
 use JoelButcher\Billing\Contracts\Ordering\TaxLine;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Ordering\TaxTreatment;
@@ -135,6 +137,22 @@ final class OrderingPayloadsTest extends TestCase
         self::assertTrue(OrderingPayloads::creditedLineFrom(OrderingPayloads::creditedLine($credits))->equals(
             $credits,
         ));
+    }
+
+    #[Test]
+    public function aRelievingDocumentEncodesToItsTypeIdAndLineAndBack(): void
+    {
+        $document = new RelievingDocument(RelievingDocumentType::Refund, 'ref-1', LineId::fromString('line-1'));
+
+        self::assertSame(
+            ['type' => 'refund', 'id' => 'ref-1', 'line' => 'line-1'],
+            OrderingPayloads::relievingDocument($document),
+        );
+        self::assertTrue(OrderingPayloads::relievingDocumentFrom([
+            'type' => 'credit_note',
+            'id' => 'note-1',
+            'line' => 'credit-2',
+        ])->equals(new RelievingDocument(RelievingDocumentType::CreditNote, 'note-1', LineId::fromString('credit-2'))));
     }
 
     #[Test]

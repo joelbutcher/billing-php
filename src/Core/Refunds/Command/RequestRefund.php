@@ -50,10 +50,11 @@ use Superscript\Monads\Option\Option;
  * must, so the refund's net (its amount less its tax) and each tax are bounded by
  * what the line has left. Tax stated without a position is refused.
  *
- * Like {@see $refundability}, the position is a fact you read and pass in, checked
- * when the refund is requested. It is not a reservation: two refunds, or a refund
- * and a credit note, built from one stale read of the line can each pass. Read it
- * under the same lock or transaction that records the refund.
+ * Read the position from the original order's `creditPosition()`. The refund
+ * checks only the position it is handed, so record the same relief on the
+ * original order with `recordLineCredit()`, naming this refund, before you
+ * persist the refund: the original counts every credit note and refund against
+ * the line, and refuses a relief it cannot bear.
  *
  * Tax or a position with no {@see $line} is a malformed command and throws, since
  * there is no line for either to belong to, and so is a position for another line.

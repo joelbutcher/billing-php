@@ -12,6 +12,7 @@ use JoelButcher\Billing\Core\Ordering\Event\OrderDrafted;
 use JoelButcher\Billing\Core\Ordering\Event\OrderExpired;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdded;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdjusted;
+use JoelButcher\Billing\Core\Ordering\Event\OrderLineCredited;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineRemoved;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPaid;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPartiallyPaid;
@@ -56,5 +57,6 @@ final class OrderingEventNames
         OrderMarkedRefunded::class => 'billing.order.marked_refunded',
         OrderMarkedUnpaid::class => 'billing.order.marked_unpaid',
         OrderCompleted::class => 'billing.order.completed',
+        OrderLineCredited::class => 'billing.order.line_credited',
     ];
 }

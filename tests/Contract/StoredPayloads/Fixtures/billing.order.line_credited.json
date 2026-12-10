@@ -1,0 +1,32 @@
+{
+    "headers": {
+        "__aggregate_root_id": "order-1",
+        "__aggregate_root_type": "billing.order",
+        "__aggregate_root_version": 3,
+        "__time_of_recording": "2026-01-01 00:00:00.000000+0000",
+        "__time_of_recording_format": "Y-m-d H:i:s.uO",
+        "__event_type": "billing.order.line_credited",
+        "__aggregate_root_id_type": "billing.order_id"
+    },
+    "payload": {
+        "line_id": "line-1",
+        "net": {
+            "amount": "10.00",
+            "currency": "GBP"
+        },
+        "taxes": [
+            {
+                "code": "VAT",
+                "amount": {
+                    "amount": "2.00",
+                    "currency": "GBP"
+                }
+            }
+        ],
+        "relieved_by": {
+            "type": "credit_note",
+            "id": "order-2",
+            "line": "line-1"
+        }
+    }
+}

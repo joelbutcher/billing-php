@@ -16,6 +16,7 @@ use JoelButcher\Billing\Contracts\Ordering\LineId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\OrderLine;
 use JoelButcher\Billing\Contracts\Ordering\OrderOrigin;
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocument;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\CustomerId;
 use JoelButcher\Billing\Contracts\Shared\DeadlineId;
@@ -33,6 +34,7 @@ use JoelButcher\Billing\Core\Ordering\Command\MarkPartiallyRefunded;
 use JoelButcher\Billing\Core\Ordering\Command\MarkRefunded;
 use JoelButcher\Billing\Core\Ordering\Command\MarkUnpaid;
 use JoelButcher\Billing\Core\Ordering\Command\PlaceOrder;
+use JoelButcher\Billing\Core\Ordering\Command\RecordLineCredit;
 use JoelButcher\Billing\Core\Ordering\Command\RemoveOrderLine;
 use JoelButcher\Billing\Core\Ordering\Command\ResumeSettlement;
 use JoelButcher\Billing\Core\Ordering\Command\SetPaymentDeadline;
@@ -48,6 +50,7 @@ use function Superscript\Monads\Option\None;
 #[CoversClass(RemoveOrderLine::class)]
 #[CoversClass(AdjustOrderLine::class)]
 #[CoversClass(CreditOrderLine::class)]
+#[CoversClass(RecordLineCredit::class)]
 #[CoversClass(ApplyDiscount::class)]
 #[CoversClass(PlaceOrder::class)]
 #[CoversClass(SetPaymentDeadline::class)]
@@ -115,6 +118,20 @@ final class OrderingCommandsTest extends TestCase
         self::assertTrue(Money::of('40.00', 'GBP')->isEqualTo($command->net));
         self::assertSame([$tax], $command->taxes);
         self::assertSame('Partial return', $command->description);
+    }
+
+    #[Test]
+    public function recordLineCreditCarriesTheReliefAndItsDocument(): void
+    {
+        $tax = new TaxTotal('VAT_STD', Money::of('8.00', 'GBP'));
+        $document = RelievingDocument::creditNote(OrderId::fromString('note-1'), LineId::fromString('credit-1'));
+
+        $command = new RecordLineCredit(LineId::fromString('line-1'), Money::of('40.00', 'GBP'), [$tax], $document);
+
+        self::assertTrue($command->lineId->equals(LineId::fromString('line-1')));
+        self::assertTrue(Money::of('40.00', 'GBP')->isEqualTo($command->net));
+        self::assertSame([$tax], $command->taxes);
+        self::assertSame($document, $command->relievedBy);
     }
 
     #[Test]

@@ -20,7 +20,9 @@ use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\OrderLine;
 use JoelButcher\Billing\Contracts\Ordering\OrderOrigin;
 use JoelButcher\Billing\Contracts\Ordering\OrderTotals;
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocument;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
+use JoelButcher\Billing\Contracts\Refunds\RefundId;
 use JoelButcher\Billing\Contracts\Shared\CustomerId;
 use JoelButcher\Billing\Contracts\Shared\DeadlineId;
 use JoelButcher\Billing\Core\Ordering\Event\OrderCancelled;
@@ -31,6 +33,7 @@ use JoelButcher\Billing\Core\Ordering\Event\OrderDrafted;
 use JoelButcher\Billing\Core\Ordering\Event\OrderExpired;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdded;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineAdjusted;
+use JoelButcher\Billing\Core\Ordering\Event\OrderLineCredited;
 use JoelButcher\Billing\Core\Ordering\Event\OrderLineRemoved;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPaid;
 use JoelButcher\Billing\Core\Ordering\Event\OrderMarkedPartiallyPaid;
@@ -55,6 +58,7 @@ use function Superscript\Monads\Option\None;
 #[CoversClass(OrderDrafted::class)]
 #[CoversClass(OrderLineAdded::class)]
 #[CoversClass(OrderCreditLineAdded::class)]
+#[CoversClass(OrderLineCredited::class)]
 #[CoversClass(OrderLineRemoved::class)]
 #[CoversClass(OrderLineAdjusted::class)]
 #[CoversClass(OrderDiscountApplied::class)]
@@ -117,6 +121,55 @@ final class OrderEventsSerializationTest extends TestCase
         // The tax point survives the round trip: a later filing period cannot be
         // attributed without it.
         self::assertTrue($decoded->credits->equals($credits));
+    }
+
+    #[Test]
+    public function orderLineCreditedCarriesTheReliefAndTheDocumentThatCarriesIt(): void
+    {
+        $event = new OrderLineCredited(
+            LineId::fromString('line-1'),
+            Money::of('40.00', 'GBP'),
+            [new TaxTotal('VAT', Money::of('8.00', 'GBP'))],
+            RelievingDocument::creditNote(OrderId::fromString('note-1'), LineId::fromString('credit-1')),
+        );
+
+        self::assertSame(
+            [
+                'line_id' => 'line-1',
+                'net' => ['amount' => '40.00', 'currency' => 'GBP'],
+                'taxes' => [['code' => 'VAT', 'amount' => ['amount' => '8.00', 'currency' => 'GBP']]],
+                'relieved_by' => ['type' => 'credit_note', 'id' => 'note-1', 'line' => 'credit-1'],
+            ],
+            $event->toPayload(),
+        );
+
+        $decoded = OrderLineCredited::fromPayload($event->toPayload());
+
+        self::assertTrue($decoded->lineId->equals(LineId::fromString('line-1')));
+        self::assertTrue($decoded->net->isEqualTo(Money::of('40.00', 'GBP')));
+        self::assertCount(1, $decoded->taxes);
+        self::assertSame('VAT', $decoded->taxes[0]->code);
+        self::assertTrue($decoded->taxes[0]->amount->isEqualTo(Money::of('8.00', 'GBP')));
+        self::assertTrue($decoded->relievedBy->equals(RelievingDocument::creditNote(
+            OrderId::fromString('note-1'),
+            LineId::fromString('credit-1'),
+        )));
+    }
+
+    #[Test]
+    public function orderLineCreditedNamesARefundThatRelievesTheLine(): void
+    {
+        $event = new OrderLineCredited(
+            LineId::fromString('line-1'),
+            Money::of('10.00', 'GBP'),
+            [],
+            RelievingDocument::refund(RefundId::fromString('ref-1'), LineId::fromString('line-1')),
+        );
+
+        self::assertSame(['type' => 'refund', 'id' => 'ref-1', 'line' => 'line-1'], $event->toPayload()['relieved_by']);
+        self::assertTrue(OrderLineCredited::fromPayload(
+            $event->toPayload(),
+        )->relievedBy->equals(RelievingDocument::refund(RefundId::fromString('ref-1'), LineId::fromString('line-1'))));
     }
 
     #[Test]
@@ -396,6 +449,12 @@ final class OrderEventsSerializationTest extends TestCase
         );
         yield 'billing.order.line_added' => new OrderLineAdded($this->line());
         yield 'billing.order.line_removed' => new OrderLineRemoved(LineId::fromString('l'));
+        yield 'billing.order.line_credited' => new OrderLineCredited(
+            LineId::fromString('l'),
+            Money::of('1.00', 'GBP'),
+            [],
+            RelievingDocument::refund(RefundId::fromString('r'), LineId::fromString('l')),
+        );
         yield 'billing.order.line_adjusted' => new OrderLineAdjusted($this->line());
         yield 'billing.order.discount_applied' => new OrderDiscountApplied(
             new DiscountSnapshot(None(), 'D', DiscountKind::Fixed, Money::of('1.00', 'GBP')),

@@ -27,12 +27,11 @@ use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
 use JoelButcher\Billing\Contracts\Ordering\CreditableLine;
-use JoelButcher\Billing\Contracts\Ordering\CreditableTax;
-use JoelButcher\Billing\Contracts\Ordering\CreditedLine;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\OrderLine;
 use JoelButcher\Billing\Contracts\Ordering\OrderOrigin;
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocument;
 use JoelButcher\Billing\Contracts\Ordering\TaxLine;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Ordering\TaxTreatment;
@@ -76,8 +75,9 @@ use function Superscript\Monads\Option\Some;
  * with the tax the step states, the real credit-note factory turns a netted credit into its fact, and the real
  * ledger stream records them. Assertions read the persisted ledger stream.
  *
- * The one thing held here is what a consumer's own projection would hold: each
- * invoice line's credit position, read back from the credit lines the core recorded.
+ * Each invoice is kept as a real order stream. A credit note or a taxed refund
+ * reads the line's position from that order, builds its document, and records its
+ * relief on the order before anything is persisted, as a consumer's handler would.
  */
 final class ConsumerSubscriptionsContext implements Context
 {
@@ -92,19 +92,17 @@ final class ConsumerSubscriptionsContext implements Context
 
     private ?PlacementPolicy $placement = null;
 
+    private ?InMemoryMessageRepository $orderMessages = null;
+
+    /** @var EventSourcedAggregateRootRepository<Order>|null */
+    private ?EventSourcedAggregateRootRepository $orders = null;
+
     private int $sequence = 0;
 
     /**
-     * The consumer's projection of each invoice: its placed totals and, per line,
-     * the charged and credited position.
+     * Each invoice's order id, placement and gross, and the ids of its lines.
      *
-     * @var array<string, array{
-     *     order: OrderId,
-     *     placedAt: Instant,
-     *     placed: OrderPlaced,
-     *     gross: Money,
-     *     lines: array<string, array{id: LineId, net: Money, taxes: array<string, Money>, creditedNet: Money, creditedTaxes: array<string, Money>}>
-     * }>
+     * @var array<string, array{order: OrderId, placed: OrderPlaced, gross: Money, lines: array<string, LineId>}>
      */
     private array $invoices = [];
 
@@ -190,6 +188,11 @@ final class ConsumerSubscriptionsContext implements Context
         $this->creditNote($name, $date, [['line-1', self::gbp($net), $this->position($name, 'line-1')]]);
     }
 
+    /**
+     * The note is built from the position read earlier, and passes its own check
+     * against it. The original order counts every relief already recorded, so it
+     * is the one that refuses.
+     */
     #[When('a credit note credits :net GBP net of :name on :date from the position read earlier')]
     public function aCreditNoteCreditsFromAStalePosition(string $net, string $name, string $date): void
     {
@@ -254,13 +257,9 @@ final class ConsumerSubscriptionsContext implements Context
         $position = $this->position($name, 'line-1');
         // The core credits whatever tax it is handed; the original line's rate is
         // the business's rule here, so ask the position for that share.
-        $order->creditLine(
-            LineId::fromString('credit-' . $this->sequence),
-            $position,
-            self::gbp($net),
-            $position->taxFor(self::gbp($net)),
-            'unused term of ' . $name,
-        );
+        $taxes = $position->taxFor(self::gbp($net));
+        $creditLine = LineId::fromString('credit-' . $this->sequence);
+        $order->creditLine($creditLine, $position, self::gbp($net), $taxes, 'unused term of ' . $name);
         $order->addLine(self::exclusiveLine(
             LineId::fromString('charge-' . $this->sequence),
             'new term',
@@ -269,6 +268,12 @@ final class ConsumerSubscriptionsContext implements Context
             $code,
         ));
         $order->place(self::at($date));
+        $this->relieve($name, [[
+            'line-1',
+            self::gbp($net),
+            $taxes,
+            RelievingDocument::creditNote($order->aggregateRootId(), $creditLine),
+        ]]);
         $this->post($order, $date);
     }
 
@@ -401,26 +406,22 @@ final class ConsumerSubscriptionsContext implements Context
             return;
         }
 
-        // Read the projection's raw figures: a CreditableLine built from them would
-        // itself refuse to construct, being credited beyond what was charged.
-        $line = $this->invoice($name)['lines']['line-1'];
-        $relieved = [];
-
-        foreach ($line['taxes'] as $code => $charged) {
-            $credited = $line['creditedTaxes'][$code] ?? Money::zero(self::GBP);
-            $relieved[] = "{$credited} of {$code} relieved against {$charged} booked";
-        }
+        $position = $this->position($name, 'line-1');
 
         throw new RuntimeException(
-            "The credit note was accepted: {$name} is now credited {$line['creditedNet']} net against "
-            . "{$line['net']} charged, with "
-            . Str\join($relieved, ', ')
-            . '.',
+            "The credit note was accepted: {$name} is now credited {$position->creditedNet} net against "
+            . "{$position->chargedNet} charged.",
         );
     }
 
     private function open(PlacementPolicy $placement): void
     {
+        $this->orderMessages = new InMemoryMessageRepository();
+        $this->orders = new EventSourcedAggregateRootRepository(
+            Order::class,
+            $this->orderMessages,
+            classNameInflector: BillingClassNames::inflector(),
+        );
         $this->ledgerMessages = new InMemoryMessageRepository();
         $this->ledgers = new EventSourcedAggregateRootRepository(
             Ledger::class,
@@ -456,23 +457,11 @@ final class ConsumerSubscriptionsContext implements Context
             ),
         );
 
-        $projected = [];
+        $ids = [];
 
         foreach ($lines as [$key, $line]) {
             $order->addLine($line);
-            $taxes = [];
-
-            foreach ($line->taxLines as $tax) {
-                $taxes[$tax->code] = $tax->amount;
-            }
-
-            $projected[$key] = [
-                'id' => $line->lineId,
-                'net' => $line->netOfTax(),
-                'taxes' => $taxes,
-                'creditedNet' => Money::zero(self::GBP),
-                'creditedTaxes' => [],
-            ];
+            $ids[$key] = $line->lineId;
         }
 
         $order->place(self::at($date));
@@ -481,10 +470,9 @@ final class ConsumerSubscriptionsContext implements Context
 
         $this->invoices[$name] = [
             'order' => $orderId,
-            'placedAt' => self::at($date),
             'placed' => $placed,
             'gross' => $gross,
-            'lines' => $projected,
+            'lines' => $ids,
         ];
 
         $this->postTransaction(
@@ -503,6 +491,10 @@ final class ConsumerSubscriptionsContext implements Context
      * One credit-note document crediting the given lines, its netted credit posted
      * to the customer's balance through the real factory.
      *
+     * The note is built and placed first, then its relief is recorded on the
+     * original order, and only then is anything persisted: a refusal from either
+     * leaves both streams untouched.
+     *
      * A credit with no stated tax takes the original line's share of its net,
      * which is the merchant's rule in these scenarios, not the core's.
      *
@@ -512,21 +504,39 @@ final class ConsumerSubscriptionsContext implements Context
     private function creditNote(string $name, string $date, array $credits): void
     {
         $order = $this->draft(OrderOrigin::CreditNote);
+        $reliefs = [];
 
         foreach ($credits as $credit) {
             [$key, $net, $position] = $credit;
+            $taxes = $credit[3] ?? $position->taxFor($net);
 
-            $order->creditLine(
-                LineId::fromString("credit-{$this->sequence}-{$key}"),
-                $position,
-                $net,
-                $credit[3] ?? $position->taxFor($net),
-                "credit against {$name} {$key}",
-            );
+            $creditLine = LineId::fromString("credit-{$this->sequence}-{$key}");
+
+            $order->creditLine($creditLine, $position, $net, $taxes, "credit against {$name} {$key}");
+            $reliefs[] = [$key, $net, $taxes, RelievingDocument::creditNote($order->aggregateRootId(), $creditLine)];
         }
 
         $order->place(self::at($date));
+        $this->relieve($name, $reliefs);
         $this->post($order, $date);
+    }
+
+    /**
+     * Records each relief on the invoice's own order and persists it. The order
+     * refuses a relief its line cannot bear, before anything else is stored.
+     *
+     * @param list<array{string, Money, list<TaxTotal>, RelievingDocument}> $reliefs original line key, net, tax
+     *     and the document line that carries the relief
+     */
+    private function relieve(string $name, array $reliefs): void
+    {
+        $original = $this->requireOrders()->retrieve($this->invoice($name)['order']);
+
+        foreach ($reliefs as [$key, $net, $taxes, $relievedBy]) {
+            $original->recordLineCredit($this->lineIdOf($name, $key), $net, $taxes, $relievedBy);
+        }
+
+        $this->requireOrders()->persist($original);
     }
 
     private function draft(OrderOrigin $origin): Order
@@ -544,16 +554,20 @@ final class ConsumerSubscriptionsContext implements Context
     }
 
     /**
-     * Journals what placing the order released: its placement entry, if it moved
-     * anything, and the credit-note fact for any credit it netted to. Credit lines
-     * it recorded update the consumer's projection of each original line.
+     * Persists the order, then journals what placing it recorded: its placement
+     * entry, if it moved anything, and the credit-note fact for any credit it
+     * netted to.
      */
     private function post(Order $order, string $date): OrderPlaced
     {
         $placed = null;
         $netted = null;
+        $this->requireOrders()->persist($order);
+        $messages = $this->orderMessages ?? throw new RuntimeException('The scenario has no orders.');
 
-        foreach ($order->releaseEvents() as $event) {
+        foreach ($messages->retrieveAll($order->aggregateRootId()) as $message) {
+            $event = $message->payload();
+
             if ($event instanceof OrderPlaced) {
                 $placed = $event;
             }
@@ -563,7 +577,7 @@ final class ConsumerSubscriptionsContext implements Context
             }
 
             if ($event instanceof OrderCreditLineAdded) {
-                $this->project($event);
+                $this->lastCredit = $event->line;
             }
         }
 
@@ -593,45 +607,23 @@ final class ConsumerSubscriptionsContext implements Context
         return $placed;
     }
 
-    private function project(OrderCreditLineAdded $credit): void
-    {
-        $this->lastCredit = $credit->line;
-
-        foreach ($this->invoices as $name => $invoice) {
-            if (!$invoice['order']->equals($credit->credits->order)) {
-                continue;
-            }
-
-            foreach ($invoice['lines'] as $key => $line) {
-                if (!$line['id']->equals($credit->credits->line)) {
-                    continue;
-                }
-
-                $line['creditedNet'] = $line['creditedNet']->plus($credit->line->unitAmount->negated());
-
-                foreach ($credit->line->taxLines as $tax) {
-                    $line['creditedTaxes'][$tax->code] = ($line['creditedTaxes'][$tax->code] ?? Money::zero(self::GBP))->plus(
-                        $tax->amount->negated(),
-                    );
-                }
-
-                $this->invoices[$name]['lines'][$key] = $line;
-            }
-        }
-    }
-
     /**
      * Refunds `$gross` of the invoice's first line to the card, stating `$taxes`
      * against the line's position, and posts the fact the refund produces.
+     *
+     * The refund is requested against the position read from the original order,
+     * and its relief is recorded on that order before the refund goes any further.
      *
      * @param list<TaxTotal> $taxes
      */
     private function refundToCard(string $name, Money $gross, array $taxes, string $date): void
     {
         $invoice = $this->invoice($name);
+        $position = $this->position($name, 'line-1');
+        $refundId = RefundId::fromString('ref-' . $name);
         $refund = Refund::request(
             new RequestRefund(
-                RefundId::fromString('ref-' . $name),
+                $refundId,
                 RefundedCharge::of(
                     PaymentId::fromString('pay-' . $name),
                     TransactionId::fromString('txn-charge-' . $name),
@@ -641,11 +633,24 @@ final class ConsumerSubscriptionsContext implements Context
                 RefundReason::CustomerRequest,
                 new ChargeRefundability($invoice['gross'], Money::zero(self::GBP)),
                 RefundRoute::toGateway(),
-                Some($invoice['lines']['line-1']['id']),
+                Some($this->lineIdOf($name, 'line-1')),
                 $taxes,
-                Some($this->position($name, 'line-1')),
+                Some($position),
             ),
         )->expect('the refund and its tax fit the charge and the line');
+
+        $tax = Money::zero(self::GBP);
+
+        foreach ($taxes as $stated) {
+            $tax = $tax->plus($stated->amount);
+        }
+
+        $this->relieve($name, [[
+            'line-1',
+            $gross->minus($tax),
+            $taxes,
+            RelievingDocument::refund($refundId, $this->lineIdOf($name, 'line-1')),
+        ]]);
 
         $refund->succeedFromGateway(
             new ExternalRef(Provider::fromString('stripe'), 'refund', 're-' . $name),
@@ -656,27 +661,18 @@ final class ConsumerSubscriptionsContext implements Context
         $this->postTransaction($refund->producedTransaction()->expect('a succeeded refund produces its fact'));
     }
 
-    /** The credit position of one invoice line, as the consumer's projection holds it now. */
+    /** The credit position of one invoice line, as its order holds it now. */
     private function position(string $name, string $key): CreditableLine
     {
-        $invoice = $this->invoice($name);
-        $line = $invoice['lines'][$key] ?? throw new RuntimeException("{$name} has no line {$key}.");
-        $taxes = [];
+        return $this
+            ->requireOrders()
+            ->retrieve($this->invoice($name)['order'])
+            ->creditPosition($this->lineIdOf($name, $key));
+    }
 
-        foreach ($line['taxes'] as $code => $charged) {
-            $taxes[] = new CreditableTax(
-                self::code((string) $code),
-                $charged,
-                $line['creditedTaxes'][$code] ?? Money::zero(self::GBP),
-            );
-        }
-
-        return new CreditableLine(
-            new CreditedLine($invoice['order'], $line['id'], $invoice['placedAt']),
-            $line['net'],
-            $line['creditedNet'],
-            $taxes,
-        );
+    private function lineIdOf(string $name, string $key): LineId
+    {
+        return $this->invoice($name)['lines'][$key] ?? throw new RuntimeException("{$name} has no line {$key}.");
     }
 
     private function lastCreditTax(string $code): Money
@@ -721,13 +717,7 @@ final class ConsumerSubscriptionsContext implements Context
     }
 
     /**
-     * @return array{
-     *     order: OrderId,
-     *     placedAt: Instant,
-     *     placed: OrderPlaced,
-     *     gross: Money,
-     *     lines: array<string, array{id: LineId, net: Money, taxes: array<string, Money>, creditedNet: Money, creditedTaxes: array<string, Money>}>
-     * }
+     * @return array{order: OrderId, placed: OrderPlaced, gross: Money, lines: array<string, LineId>}
      */
     private function invoice(string $name): array
     {
@@ -804,6 +794,12 @@ final class ConsumerSubscriptionsContext implements Context
     private function requireLedgers(): EventSourcedAggregateRootRepository
     {
         return $this->ledgers ?? throw new RuntimeException('The scenario has no ledger.');
+    }
+
+    /** @return EventSourcedAggregateRootRepository<Order> */
+    private function requireOrders(): EventSourcedAggregateRootRepository
+    {
+        return $this->orders ?? throw new RuntimeException('The scenario has no orders.');
     }
 
     private function requireChart(): ChartOfAccounts

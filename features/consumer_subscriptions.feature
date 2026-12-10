@@ -108,14 +108,12 @@ Feature: Consumer subscriptions and the tax on them
       | half of a damaged box        | coffee-2027-01    | 24.00  | 4.00  | 12.00  | 2.00       | -2.00      |
       | full refund within 14 days   | membership-2027   | 120.00 | 20.00 | 120.00 | 20.00      | 0.00       |
 
-  @gap
   Scenario: A credit note built from a stale position cannot relieve more tax than the line booked
-    Each credit note is its own document, so the core sees only the position it
-    is handed. A position read before an earlier credit note was recorded lets
-    the line be credited twice over, and relieves tax that was never booked.
-    The core has no check across documents yet: a proposed guard refuses a
-    credit that takes a line's credited net or relieved tax past what the line
-    charged and booked, whatever position the credit was built from.
+    Each credit note is its own document, and a position read before an earlier
+    note was recorded still shows the whole line. The original order records
+    every relief against its lines, so it refuses a credit that takes the line's
+    credited net or relieved tax past what the line charged and booked, whatever
+    position the credit was built from.
 
     Given the merchant books subscriptions on the default chart
     And the subscriber pays for "membership-2027" on "2027-01-10": "100.00" GBP plus "20.00" GBP of "VAT"

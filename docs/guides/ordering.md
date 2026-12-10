@@ -182,30 +182,51 @@ bear:
 
 A partial credit may leave a code out, which credits none of its tax.
 
+The original order is the one record of what has been credited against each of its lines. Read the
+line's position from it, build the credit note, then record the relief on the original before you persist
+anything:
+
 ```php
-use JoelButcher\Billing\Contracts\Ordering\CreditableLine;
-use JoelButcher\Billing\Contracts\Ordering\CreditableTax;
-use JoelButcher\Billing\Contracts\Ordering\CreditedLine;
+use JoelButcher\Billing\Contracts\Ordering\RelievingDocument;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 
-// What the original line was charged, and how much of it has already been credited,
-// from your own projection of the original order.
-$position = new CreditableLine(
-    credits: new CreditedLine(OrderId::fromString('order-1'), LineId::fromString('line-1'), $originalTaxPoint),
-    chargedNet: Money::of('100.00', 'GBP'),
-    creditedNet: Money::of('0.00', 'GBP'),
-    taxes: [new CreditableTax('vat_standard', Money::of('20.00', 'GBP'), Money::of('0.00', 'GBP'))],
-);
+$original = $orders->retrieve(OrderId::fromString('order-1'));
+$lineId = LineId::fromString('line-1');
+$creditLine = LineId::fromString('cn-line-1');
+$relievedBy = RelievingDocument::creditNote($creditNoteId, $creditLine);
 
-$creditNote->creditLine(
-    LineId::fromString('cn-line-1'),
-    $position,
-    Money::of('40.00', 'GBP'),
-    [new TaxTotal('vat_standard', Money::of('8.00', 'GBP'))],
-    'Partial return',
-);
+// 1. Read the position: what the line was charged, net and per tax code, less every credit
+//    note and refund already recorded against it. Passing the note leaves out any relief this
+//    note already recorded, so a retried handler reads the same position as the first attempt.
+$position = $original->creditPosition($lineId, $relievedBy);
+
+// 2. Build the credit note in memory. Its own checks run against the position.
+$net = Money::of('40.00', 'GBP');
+$taxes = [new TaxTotal('vat_standard', Money::of('8.00', 'GBP'))];
+$creditNote->creditLine($creditLine, $position, $net, $taxes, 'Partial return');
+$creditNote->place($now);
 // adds a line of -£40.00 net and -£8.00 tax
+
+// 3. Record the relief on the original, and persist it first. The original refuses a relief the
+//    line cannot bear, counting every relief already recorded, and a stale version fails here.
+$original->recordLineCredit($lineId, $net, $taxes, $relievedBy);
+$orders->persist($original);
+
+// 4. Then persist the credit note.
+$orders->persist($creditNote);
 ```
+
+`$relievedBy` names the note and its own credit line, and identifies the relief: a note with two
+credit lines against one original line records two reliefs, one per credit line.
+
+Two notes built from one stale read each pass their own check, but the original refuses the second: it
+records `billing.order.line_credited` for each relief and checks every new one against all of them.
+
+Do steps 3 and 4 in one database transaction where you can. Where you cannot, a failure between them is
+an ordinary failure (a crash, a lost connection), not only broken wiring. Retry the whole handler: the
+original recognises a relief it has already recorded under the same identity, with the same figures,
+and records nothing, and step 1 reads the position as it stood before. The same identity with
+different figures throws `InvalidArgumentException`, because two reliefs cannot share one identity.
 
 If your rule is to credit tax at the rate the original line was charged, `$position->taxFor($net)`
 works that out, and returns each code's exact remainder for the credit that clears the line. The core
@@ -216,9 +237,12 @@ $net = Money::of('40.00', 'GBP');
 $creditNote->creditLine(LineId::fromString('cn-line-1'), $position, $net, $position->taxFor($net), 'Partial return');
 ```
 
-The position is something you supply, so it is checked at request time. The order also adds every
-credit it has already recorded against the same original line, net and tax, so two credit lines on one
-document cannot together exceed what was charged under any code.
+A refund that states tax relieves the line the same way, through `recordLineCredit()` with
+`RelievingDocument::refund($refundId, $lineId)`. See [Refunds](refunds.md#refunding-a-taxed-supply).
+
+`creditPosition()` and `recordLineCredit()` refuse an order that was never placed, an order that was
+cancelled or expired, a line it does not have, and a credit line of an earlier document, which has
+nothing on it to credit.
 
 ## Discounts
 
@@ -424,6 +448,7 @@ order's state; track the running total in your projection.
 | `billing.order.marked_partially_refunded` | `OrderMarkedPartiallyRefunded` | `markPartiallyRefunded()` |
 | `billing.order.marked_refunded` | `OrderMarkedRefunded` | `markRefunded()` |
 | `billing.order.completed` | `OrderCompleted` | `complete()` |
+| `billing.order.line_credited` | `OrderLineCredited` | `recordLineCredit()` on the original order |
 
 Event classes live in `Core\Ordering\Event`. The full catalogue for every context is in
 [reference/event-names.md](../reference/event-names.md).
@@ -439,6 +464,9 @@ the order exactly as it was. Value objects (`OrderLine`, `TaxLine`, `DiscountSna
 | Adding, removing or adjusting a line, or applying a discount, once placed | Pricing is frozen at placement. |
 | A negative line on a checkout, quote or manual order | A fresh sale has nothing to correct; a negative line there is a pricing bug. |
 | A credit line on a non-corrective order, or for more than the original line has left | A credit can only reverse what was charged. |
+| `recordLineCredit()` or `creditPosition()` on an order never placed, for a line it does not have, or for a credit line | Only a charged line of a placed order has anything to relieve. |
+| `recordLineCredit()` or `creditPosition()` on a cancelled or expired order | An order called off before it was paid supplied nothing a credit could reverse. |
+| `recordLineCredit()` for more than the line has left, counting every relief already recorded | One record per line, so no two documents relieve the same net or tax. |
 | A line, discount or allocation in another currency | One order, one currency. |
 | Placing with no lines, or placing twice | There is nothing to price, or the price is already frozen. |
 | Placing a fresh sale whose discount exceeds the basket | Nobody can owe a negative amount. |

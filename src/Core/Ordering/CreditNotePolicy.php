@@ -57,10 +57,10 @@ final class CreditNotePolicy
      * never saw (a document migrated with prior history, say). What is added is
      * what a stale caller cannot see, namely sibling credit lines already recorded
      * on this order's own stream. Pass the order's replayed totals as
-     * `$creditedNet` and `$creditedTaxByCode`; that is what makes the cumulative
-     * cap authoritative within this order, so two credits on it raced against
-     * the same stale position still net correctly once each is recorded. Credits
-     * on other documents against the same line are not visible here.
+     * `$creditedNet` and `$creditedTaxByCode`, so two credit lines on one note
+     * against the same line still fit together. Credits on other documents are
+     * counted by the original order, which records each relief
+     * ({@see LineReliefPolicy}).
      *
      * @param array<string, Money> $creditedTaxByCode already-credited tax, keyed by {@see CreditableTax::$code}
      */

@@ -1,10 +1,17 @@
 ## Related issue
 
-<!-- The issue this was discussed in, e.g. "Closes #12". A pull request with no related issue may be closed. -->
+<!-- The issue this was discussed in, e.g. "Closes #12". A pull request with no related issue is labelled needs-issue and may be closed. -->
 
 ## What and why
 
 <!-- The behaviour change, and why. This becomes the release notes. -->
+
+## AI assistance
+
+<!--
+Was an AI coding agent used? If so, which one, and what did you check yourself, beyond the gates?
+Write "None" if no agent was used.
+-->
 
 ## Upgrade note
 

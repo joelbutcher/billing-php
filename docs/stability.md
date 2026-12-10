@@ -69,8 +69,7 @@ widening what a withdrawal means, so history you have already stored keeps readi
 
 **Event payloads.** An existing key will not be removed, renamed or reinterpreted. A new key may be
 added. When one is, the event will still read a stored payload that lacks it, so events recorded on
-an earlier release stay readable. `tests/Contract/StoredPayloads` holds one stored message of every
-event, plus older shapes that must still decode, and CI refuses any change to an existing one.
+an earlier release stay readable.
 
 **Enum values.** These backed enums are written into event payloads and read back with `::from()`.
 Their string values are permanent. Cases may be added, never renamed.

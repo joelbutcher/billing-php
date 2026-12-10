@@ -32,7 +32,7 @@ You need PHP 8.4 or 8.5 with a coverage driver (Xdebug or PCOV) for the coverage
 
 If you use Claude Code, the shared `.claude/settings.json` formats each PHP file it edits, runs the fast
 gates (format, lint, types and the framework-free PHPUnit run) before it finishes and sends any failure
-back to it, and asks you before it edits gate configuration or a stored payload fixture. It does not run
+back to it, and asks you before it edits gate configuration. It does not run
 mutation testing, so still run `composer before-stopping` before you open a pull request. Put personal
 overrides in `.claude/settings.local.json`, which git ignores.
 
@@ -185,12 +185,6 @@ Each context has an event serialization test that sends every event through the 
 and `TransactionTypeRegistrationTest` pin every transaction type's wire name and its registration for
 replay.
 
-Those tests encode and decode with the same code, so a key renamed on both sides still passes them.
-`tests/Contract/StoredPayloads` reads back messages exactly as an event store holds them: one JSON
-fixture per stored event name (`billing.order.placed.json`), plus older shapes of some events
-(`billing.payment.initiated@without-optional-keys.json`) that must still decode. A fixture is written
-once and never changed. CI fails a pull request that edits, renames or deletes one.
-
 The feature files are the readable specification. Read the relevant one before changing a context's
 behaviour.
 
@@ -224,37 +218,9 @@ duplicated class or a duplicated name. A new aggregate root also needs its id ty
 `IdentifierNames::MAP` and itself in `AggregateRootNames::MAP`, pinned in `StoredClassNamesTest`;
 `StoredClassNameRegistrationTest` fails until both are done.
 
-**Add a stored payload fixture for every new event.** Serialize one message of it with
-`BillingClassNames::inflector()` and `ConstructingMessageSerializer`, and save the JSON as
-`tests/Contract/StoredPayloads/Fixtures/{event name}.json`. `StoredPayloadsTest` fails until every
-stored event name has one. When you add a payload key with a default, add a fixture of the older shape
-without it, named `{event name}@{what is different}.json`. Never edit an existing fixture: if the code
-no longer reads one, the change breaks stored data.
-
-**CI compares every pull request with its base branch.** The **Stored data** workflow fails a pull
-request that removes a stored name (an event name, id type or aggregate type name, transaction-type
-wire name, retired wire name or `ProcessType` value) or that changes an existing stored payload
-fixture. It runs the base branch's copy of `tools/check-stored-names.php` and
-`tools/check-stored-payload-fixtures.php`, so you can run the same checks locally against `main`:
-
-```bash
-php tools/check-stored-names.php origin/main
-php tools/check-stored-payload-fixtures.php origin/main
-```
-
 **Register new transaction types.** A new `TransactionType` must be added to
 `TransactionTypeNames::default()` and pinned in `TransactionTypeWireNamesTest`. Encode every Brick
 value in a payload through `PayloadValues`.
-
-**Meet the gates; never change them to pass.** The **Gate integrity** workflow fails a pull request
-that adds a suppression (`@phpstan-ignore`, `@codeCoverageIgnore`, `@infection-ignore`, `@mago-expect`
-or `@mago-ignore`) or touches gate configuration: `phpstan*.neon*`, `phpunit*.xml*`, `infection.json5`,
-`mago.toml`, `behat.yml.dist`, `tools/`, `tests/Tooling/`, `.github/` or the `scripts` of
-`composer.json`. Tests may use `@phpstan-ignore argument.type` to pass an invalid argument to a guard on
-purpose; nothing else is allowed. It also warns when a change deletes tests or scenarios. If a gate
-itself must change, say why in the pull request, and a maintainer approves it with the
-`gate-change-approved` label. Run the same check locally with
-`php tools/check-gate-integrity.php origin/main`.
 
 **Keep tenancy in headers.** `TenantId` never appears in aggregate state or an event payload.
 

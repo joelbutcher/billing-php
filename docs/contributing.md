@@ -185,12 +185,6 @@ Each context has an event serialization test that sends every event through the 
 and `TransactionTypeRegistrationTest` pin every transaction type's wire name and its registration for
 replay.
 
-Those tests encode and decode with the same code, so a key renamed on both sides still passes them.
-`tests/Contract/StoredPayloads` reads back messages exactly as an event store holds them: one JSON
-fixture per stored event name (`billing.order.placed.json`), plus older shapes of some events
-(`billing.payment.initiated@without-optional-keys.json`) that must still decode. A fixture is written
-once and never changed. CI fails a pull request that edits, renames or deletes one.
-
 The feature files are the readable specification. Read the relevant one before changing a context's
 behaviour.
 
@@ -223,24 +217,6 @@ context's `{Context}EventNames::MAP`. `EventNames::merge()` fails fast on a malf
 duplicated class or a duplicated name. A new aggregate root also needs its id type in
 `IdentifierNames::MAP` and itself in `AggregateRootNames::MAP`, pinned in `StoredClassNamesTest`;
 `StoredClassNameRegistrationTest` fails until both are done.
-
-**Add a stored payload fixture for every new event.** Serialize one message of it with
-`BillingClassNames::inflector()` and `ConstructingMessageSerializer`, and save the JSON as
-`tests/Contract/StoredPayloads/Fixtures/{event name}.json`. `StoredPayloadsTest` fails until every
-stored event name has one. When you add a payload key with a default, add a fixture of the older shape
-without it, named `{event name}@{what is different}.json`. Never edit an existing fixture: if the code
-no longer reads one, the change breaks stored data.
-
-**CI compares every pull request with its base branch.** The **Stored data** workflow fails a pull
-request that removes a stored name (an event name, id type or aggregate type name, transaction-type
-wire name, retired wire name or `ProcessType` value) or that changes an existing stored payload
-fixture. It runs the base branch's copy of `tools/check-stored-names.php` and
-`tools/check-stored-payload-fixtures.php`, so you can run the same checks locally against `main`:
-
-```bash
-php tools/check-stored-names.php origin/main
-php tools/check-stored-payload-fixtures.php origin/main
-```
 
 **Register new transaction types.** A new `TransactionType` must be added to
 `TransactionTypeNames::default()` and pinned in `TransactionTypeWireNamesTest`. Encode every Brick

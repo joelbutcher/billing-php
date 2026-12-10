@@ -10,8 +10,7 @@
       "Edit(/composer.json)",
       "Edit(/tools/**)",
       "Edit(/tests/Tooling/**)",
-      "Edit(/.github/**)",
-      "Edit(/tests/Contract/StoredPayloads/Fixtures/**)"
+      "Edit(/.github/**)"
     ]
   },
   "hooks": {

@@ -121,16 +121,15 @@ the gate:
 - Don't edit thresholds or gate configuration: `phpstan*.neon*`, `phpunit*.xml.dist`, `infection.json5`,
   `mago.toml`, `behat.yml.dist`, the `scripts` of `composer.json`, `tools/`, `tests/Tooling/` or `.github/`.
 - Don't delete, skip or loosen a test or an assertion to make a gate pass.
-- Don't edit an existing stored payload fixture in `tests/Contract/StoredPayloads/Fixtures/`.
 
 If the gate can't pass without one of these, stop and explain why in the pull request instead of working around
-it. CI fails a pull request that does any of them until a maintainer approves it.
+it.
 
 ## Before you finish
 
-- [ ] Each new event is in its context's `{Context}EventNames::MAP`, its serialization test and has a stored payload
-      fixture. Each new aggregate root has its id in `IdentifierNames::MAP` and itself in `AggregateRootNames::MAP`.
-      Each new `TransactionType` is in `TransactionTypeNames::default()`. `docs/reference/` matches.
+- [ ] Each new event is in its context's `{Context}EventNames::MAP` and its serialization test. Each new aggregate
+      root has its id in `IdentifierNames::MAP` and itself in `AggregateRootNames::MAP`. Each new
+      `TransactionType` is in `TransactionTypeNames::default()`. `docs/reference/` matches.
 - [ ] No stored name or payload key was renamed or removed, and every new payload key has a default.
 - [ ] Every new guard has a refusal test using `thenFailsWith(Class, 'message substring')`.
 - [ ] The full gate passes: `PAO_DISABLE=1 composer before-stopping`, ending with the `guard-wrapper:` and

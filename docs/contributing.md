@@ -32,7 +32,7 @@ You need PHP 8.4 or 8.5 with a coverage driver (Xdebug or PCOV) for the coverage
 
 If you use Claude Code, the shared `.claude/settings.json` formats each PHP file it edits, runs the fast
 gates (format, lint, types and the framework-free PHPUnit run) before it finishes and sends any failure
-back to it, and asks you before it edits gate configuration or a stored payload fixture. It does not run
+back to it, and asks you before it edits gate configuration. It does not run
 mutation testing, so still run `composer before-stopping` before you open a pull request. Put personal
 overrides in `.claude/settings.local.json`, which git ignores.
 

@@ -33,9 +33,9 @@ If you run Infection from inside an AI coding agent, set `PAO_DISABLE=1`, or it 
 
 ## Pull requests
 
-- **Include a gate summary** in the description: the last line of each gate, at least the
-  `guard-wrapper:` and `mutation-gate:` lines, and the PHPUnit and Behat totals. The pull
-  request template has the checklist.
+- **CI is the proof.** Every gate runs in CI on your pull request, and it is merged only when every
+  required check is green. Run the full gate locally first so CI has nothing to find, but don't paste
+  its output into the description. The pull request template has the checklist.
 - **One concern per pull request.** Describe the behaviour change, and add an upgrade note for anything
   that breaks the PHP API. The description becomes the release notes.
 - **Pull requests are squash-merged.** Keep the title readable as a changelog entry.

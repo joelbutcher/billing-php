@@ -20,15 +20,7 @@
 - [ ] Names in code, tests and docs are fictional
 - [ ] The affected guides, reference pages and examples are updated
 
-## Gate summary
-
-<!-- Paste the last line of each gate. -->
-
-```
-format / lint:
-phpstan:
-phpunit:
-behat:
-guard-wrapper:
-mutation-gate:
-```
+<!--
+CI is the proof that this change passes the gates: every gate runs on this pull request, and it is
+merged only when every required check is green. You don't need to paste gate output here.
+-->

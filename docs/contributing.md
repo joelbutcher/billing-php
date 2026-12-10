@@ -55,7 +55,9 @@ composer before-stopping # the full gate, in order
 ```
 
 `composer before-stopping` runs the format check, lint, types, unit, features,
-perimeter and mutation, in that order. Run it before you open a pull request. CI runs the same gates.
+perimeter and mutation, in that order. Run it before you open a pull request. CI runs the same gates
+on every pull request, and the CI result, not a summary pasted into the description, is what decides
+whether it can be merged.
 
 ## Running a subset
 

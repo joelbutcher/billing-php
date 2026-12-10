@@ -1,7 +1,7 @@
 # Transaction types
 
 Every money movement the ledger records is a `Transaction`, and every transaction has a type: a
-charge, a refund, a gateway fee, a payout and so on. This page lists all 31 types the core ships,
+charge, a refund, a gateway fee, a payout and so on. This page lists all 32 types the core ships,
 the name each one is stored under, and how each posts under the default chart of accounts.
 
 The table is checked by a test against the registry, so it cannot drift from the code.
@@ -65,7 +65,7 @@ retired names are `adjustment`, `finance_settlement`, `clawback` and `remittance
 
 ### Adding your own types
 
-`TransactionTypeNames::default()` holds the 31 types below plus any you add with
+`TransactionTypeNames::default()` holds the 32 types below plus any you add with
 `TransactionTypeNames::register()`, once, at boot. Your wire names must start with `x_`
 (`TransactionTypeNames::RESERVED_PREFIX`), a prefix the core never uses, so no name of yours can
 collide with one the core ships now or adds later. `Ledger::recordTransaction()` checks
@@ -85,8 +85,8 @@ these types may carry a per-tax-code breakdown (the last constructor argument). 
 policy then splits the debit: the net reverses income and each code's tax relieves
 `tax_liability:{code}`.
 
-One type implements `RecordsSupply`: `additional_charge`. It adds to a taxable sale, so it may carry
-the tax it raises. The default posting policy splits the credit: the net is revenue and each code's
+Two types implement `RecordsSupply`: `additional_charge` and `refund_reversal`. Each adds to a taxable
+sale (a reversed refund stands the sale it undid again), so it may carry the tax it raises. The default posting policy splits the credit: the net is revenue and each code's
 tax is credited to `tax_liability:{code}`. Every code on a charge must be zero or positive.
 
 You supply the tax in both cases; the core never works it out. A transaction of any other type that
@@ -124,6 +124,7 @@ deliberately excluded, because the tax on them is still owed.
 | `write_off` | `WriteOff` | Forward | Dr `bad_debt` / Cr `accounts_receivable` | You, when a receivable is uncollectable |
 | `goodwill_credit` | `GoodwillCredit` | Forward | Dr `goodwill_credits` / Cr `customer_balance:{residency}` | `CreditSource::Goodwill`, via `toLedgerTransactionType()` |
 | `credit_note` | `CreditNote` | Forward | Dr `credit_notes` / Cr `customer_balance:{residency}`; may carry tax | `CreditNoteTransactionFactory::forNettedCredit()`, and `CreditSource::CreditNote` |
+| `refund_reversal` | `RefundReversal` | Reverse | Dr `gateway_clearing:{provider}` / Cr `refunds`; may carry tax | `RefundTransactionFactory::forReversedRefund()` when the provider fails a refund it had reported as succeeded |
 | `refund_to_balance` | `RefundToBalance` | Forward | Dr `refunds` / Cr `customer_balance:{residency}`; may carry tax | `RefundTransactionFactory::forSucceededRefund()` for a refund to the customer balance, and `CreditSource::RefundToBalance` |
 | `fee_reversal` | `FeeReversal` | Reverse | Dr `gateway_clearing:{provider}` / Cr `gateway_fees:{provider}` | `Settlement::ingest()`, for a negative fee on a report line |
 | `payout_reversal` | `PayoutReversal` | Reverse | Dr `gateway_clearing:{provider}` / Cr `bank:{bank}` | `Settlement::ingest()`, for a negative declared payout |

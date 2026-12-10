@@ -124,7 +124,7 @@ final class TransactionTypeRegistrationTest extends TestCase
             }
         }
 
-        self::assertSame(['additional_charge'], $recording);
+        self::assertEqualsCanonicalizing(['additional_charge', 'refund_reversal'], $recording);
     }
 
     /**

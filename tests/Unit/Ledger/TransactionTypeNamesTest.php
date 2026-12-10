@@ -25,6 +25,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderAdvance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Payout;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PrincipalRemittance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToBalance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\WriteOff;
 use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
@@ -284,6 +285,7 @@ final class TransactionTypeNamesTest extends TestCase
             new GoodwillCredit(),
             new CreditNote(),
             new RefundToBalance(),
+            new RefundReversal(),
         ] as $type) {
             self::assertInstanceOf($type::class, $names->named($type->wireName()));
         }

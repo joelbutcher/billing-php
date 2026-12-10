@@ -27,6 +27,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psl\Type;
+use Psl\Vec;
 
 use function Superscript\Monads\Option\Some;
 
@@ -217,7 +218,7 @@ final class RefundEventsTest extends TestCase
         );
         $event = new RefundReversed(TransactionId::fromString('txn-9'), $error, Instant::of(1_750_000_000));
 
-        self::assertSame(['transaction_id', 'error', 'reversed_at'], array_keys($event->toPayload()));
+        self::assertSame(['transaction_id', 'error', 'reversed_at'], Vec\keys($event->toPayload()));
 
         $restored = RefundReversed::fromPayload($event->toPayload());
 

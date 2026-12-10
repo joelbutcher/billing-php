@@ -123,6 +123,7 @@ use JoelButcher\Billing\Core\Process\Notification\FallbackPaymentMethodRequested
 use JoelButcher\Billing\Core\Process\Notification\LenderAdvanceReturned;
 use JoelButcher\Billing\Core\Process\Notification\PaymentChargedBack;
 use JoelButcher\Billing\Core\Process\Notification\PaymentDisputeClosed;
+use JoelButcher\Billing\Core\Process\Notification\RefundReversalSettled;
 use JoelButcher\Billing\Core\Process\Notification\RefundSettled;
 use JoelButcher\Billing\Core\Process\Notification\SettlementDiscrepancyEscalated;
 use JoelButcher\Billing\Core\Process\OrderSettlementProcess;
@@ -130,6 +131,7 @@ use JoelButcher\Billing\Core\Process\PrepaymentChargebackProcess;
 use JoelButcher\Billing\Core\Process\RefundProcess;
 use JoelButcher\Billing\Core\Process\SettlementReconciliationProcess;
 use JoelButcher\Billing\Core\Refunds\Event\RefundRequested;
+use JoelButcher\Billing\Core\Refunds\Event\RefundReversed;
 use JoelButcher\Billing\Core\Refunds\Event\RefundSucceeded;
 use JoelButcher\Billing\Core\Settlement\Event\SettlementDiscrepancyDetected;
 use JoelButcher\Billing\Core\Settlement\Event\SettlementReportIngested;
@@ -148,6 +150,7 @@ use Psl\Vec;
 use Superscript\Monads\Option\None;
 use Superscript\Monads\Option\Option;
 
+use function Superscript\Monads\Option\None;
 use function Superscript\Monads\Option\Some;
 
 /**
@@ -1310,6 +1313,38 @@ final class ProcessContext implements Context
         );
     }
 
+    #[When('the provider reverses the refund')]
+    public function theProviderReversesTheRefund(): void
+    {
+        $this->beginStep();
+        $reversedAt = Instant::of(self::PLACED_AT + 86_400);
+        $this->deliver(
+            new RefundReversed(
+                TransactionId::fromString('txn-refund-reversal'),
+                new GatewayError(Provider::fromString('stripe'), 'card_closed', 'The card is closed.', false, None()),
+                $reversedAt,
+            ),
+            RefundId::fromString(self::REFUND),
+            recordedAt: $reversedAt,
+        );
+    }
+
+    #[When('the allocation confirms the restoration')]
+    public function theAllocationConfirmsTheRestoration(): void
+    {
+        $this->beginStep();
+        $this->confirmAllocations();
+    }
+
+    #[Then('the refund reversal is settled with :amount GBP restored')]
+    public function theRefundReversalIsSettledWith(string $amount): void
+    {
+        $events = $this->notificationsOfType(RefundReversalSettled::class);
+
+        Assert::assertCount(1, $events);
+        Assert::assertTrue($events[0]->restored->isEqualTo(Money::of($amount, self::CURRENCY)));
+    }
+
     #[When(':amount GBP of the advance is refunded to the lender')]
     public function partOfTheAdvanceIsRefundedToTheLender(string $amount): void
     {
@@ -1518,7 +1553,10 @@ final class ProcessContext implements Context
         }
 
         if ($allocated->isLessThan($allocation->obligationTotal())) {
-            if (Iter\contains([OrderState::Placed, OrderState::PartiallyPaid, OrderState::Paid], $state)) {
+            if (Iter\contains(
+                [OrderState::Placed, OrderState::PartiallyPaid, OrderState::Paid, OrderState::Refunded],
+                $state,
+            )) {
                 $aggregate->markPartiallyPaid($allocated);
                 $this->deliver(new OrderMarkedPartiallyPaid($allocated), $id);
             }
@@ -1526,7 +1564,10 @@ final class ProcessContext implements Context
             return;
         }
 
-        if (Iter\contains([OrderState::Placed, OrderState::PartiallyPaid], $state)) {
+        if (Iter\contains(
+            [OrderState::Placed, OrderState::PartiallyPaid, OrderState::Refunded, OrderState::PartiallyRefunded],
+            $state,
+        )) {
             $aggregate->markPaid($allocated);
             $this->deliver(new OrderMarkedPaid($allocated), $id);
         }
@@ -1794,6 +1835,20 @@ final class ProcessContext implements Context
 
         if ($notification instanceof RefundSettled) {
             $this->consumerWork[] = fn() => $this->recordRefund($notification->order, $notification->reversed);
+
+            return;
+        }
+
+        // A reversed refund is no longer a refund: it leaves the refunded total, and the order
+        // follows its restored allocation.
+        if ($notification instanceof RefundReversalSettled) {
+            $this->consumerWork[] = function () use ($notification): void {
+                $order = $notification->order->value;
+                $this->refundedPerOrder[$order] = ($this->refundedPerOrder[$order] ?? Money::zero(self::CURRENCY))
+                    ->minus($notification->restored)
+                    ->minus($notification->excess);
+                $this->recomputePaidState($order);
+            };
         }
     }
 

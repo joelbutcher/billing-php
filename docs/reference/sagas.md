@@ -281,7 +281,8 @@ per payment, covering every refund of that charge.
 - **Configuration:** `Duration $gatewayWindow`, how long a refund may sit unresolved before someone
   is told.
 - **Listens to:** `billing.payment.initiated`, `billing.refund.requested`, `billing.refund.succeeded`, `billing.refund.failed`,
-  `billing.allocation.reversed`, `DeadlineFired`.
+  `billing.refund.reversed`, `billing.allocation.reversed`, `billing.allocation.recorded`,
+  `billing.allocation.overpayment_detected`, `DeadlineFired`.
 - **Routing:** `billing.refund.requested` is scoped to the payment its charge names; `billing.payment.initiated` to
   its own payment; the other refund events, allocation facts and deadlines go to every scope in the
   workflow.
@@ -289,11 +290,13 @@ per payment, covering every refund of that charge.
   `billing.refund.succeeded` (and on `billing.payment.initiated` when a payout arrived before the saga knew its
   payment).
 - **Commands:** caused `ReverseAllocation` (allocation) for the refunded amount, capped at what the
-  charge still has allocated.
+  charge still has allocated; caused `AllocateFunding` (allocation) for what that reversal took out,
+  once a refund the provider reversed has settled.
 - **Deadlines:** schedules a window per refund on `billing.refund.requested`; cancels it when the refund
   succeeds or fails.
 - **Notifications:** `RefundSettled` once the reversal is acknowledged; `RefundOutcomeOverdue` when
-  a refund's window fires.
+  a refund's window fires; `RefundReversalSettled` once the allocation of a refund the provider
+  reversed has been given back (at once, when its reversal took nothing out).
 - **Completes:** never. A charge can be refunded again for as long as any of it remains, and the
   record of refunds already seen is what makes redelivery safe.
 
@@ -436,6 +439,7 @@ handlers idempotent.
 | `PaymentDisputeClosed` | `ChargebackProcess`, `PrepaymentChargebackProcess` | A dispute episode is over and the money has finished moving. Carries the `DisputeOutcome`. |
 | `RefundSettled` | `RefundProcess` | A refund has been paid out and its allocation reversed. `shortfall()` is any part the charge no longer had allocated. |
 | `RefundOutcomeOverdue` | `RefundProcess` | A refund has had no outcome within its window. |
+| `RefundReversalSettled` | `RefundProcess` | The provider reversed a refund after it succeeded, and what the refund took out of the allocation has been given back. Carries the refund, the order, the amount `restored`, any `excess` recorded as an overpayment, and when it was reversed. Take it out of your refunded total and recompute the order's paid state. |
 | `LenderAdvanceReturned` | `LenderAdvanceReturnProcess` | Money went back to the lender out of an advance (a clawback or a refund to the lender) and its reversals have landed, so the named orders are no longer paid for by that much. `shortfall()` is any part the advance no longer had allocated. |
 | `OverlappingTopUpClaimEscalated` | `PrepaymentChargebackProcess` | A top-up was charged back while an earlier claim on it was unresolved. The new claim was not taken on and nothing was recovered for it; a person needs to look. Carries both claims' dispute ids and the envelope id behind it, for deduplication. |
 | `TopUpClaimAwaitingBalanceEscalated` | `PrepaymentChargebackProcess` | A claim on a top-up was resolved, but the saga still does not know which balance to recover from, so the episode can neither recover nor close. Credit the top-up with `CreditOrigin::prepaymentFor()` to let it finish. |

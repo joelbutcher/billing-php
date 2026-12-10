@@ -298,6 +298,9 @@ Follows refunds against each payment that funds an order.
 - On `billing.refund.failed` it cancels the window.
 - When the reversal is confirmed it raises `RefundSettled`. If the window fires first it raises
   `RefundOutcomeOverdue`.
+- On `billing.refund.reversed`, once that refund's reversal has settled, it gives back what the reversal
+  took out with a caused `AllocateFunding`, and raises `RefundReversalSettled` when the stream has
+  accounted for it.
 - It never completes, because a charge can be refunded again while anything is left.
 
 ### Lender advance (`lender_advance`)
@@ -345,6 +348,7 @@ should act on. Subscribe to the ones you care about; each is a plain `final read
 | `PaymentDisputeClosed` | `ChargebackProcess`, `PrepaymentChargebackProcess` | The dispute episode is over (won or lost) |
 | `RefundSettled` | `RefundProcess` | Update the order's refunded state |
 | `RefundOutcomeOverdue` | `RefundProcess` | Investigate a refund nobody answered |
+| `RefundReversalSettled` | `RefundProcess` | Take the refund out of your refunded total, recompute paid state, and decide how to pay the customer |
 | `LenderAdvanceReturned` | `LenderAdvanceReturnProcess` | Money went back to the lender and the named orders are paid for by that much less; recompute their paid state and decide whether to collect another way |
 | `OverlappingTopUpClaimEscalated` | `PrepaymentChargebackProcess` | Investigate a claim made while an earlier one on the same top-up was unresolved; nothing was recovered for it |
 | `TopUpClaimAwaitingBalanceEscalated` | `PrepaymentChargebackProcess` | Find the top-up's balance and credit it with `prepaymentFor()`; the episode waits until then |

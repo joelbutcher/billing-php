@@ -165,7 +165,7 @@ $payout = new Transaction(
   `gateway_clearing:acme`, a fee to `gateway_fees:acme`, and so on.
 - **Only a type that records or reverses a supply can carry tax.** `Refund`, `RefundToBalance`,
   `RefundToLender`, `CreditNote` and `PriceReduction` implement `ReversesSupply`; `AdditionalCharge`
-  implements `RecordsSupply`. They accept a per-code tax breakdown as the last constructor argument. Any
+  and `RefundReversal` implement `RecordsSupply`. They accept a per-code tax breakdown as the last constructor argument. Any
   other type given taxes throws. See [tax](#tax).
 
 **Only registered types are recorded.** `recordTransaction()` refuses any type that is not registered

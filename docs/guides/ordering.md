@@ -86,6 +86,8 @@ end, including persisting the order and replaying it from its events.
                placed, partially_paid   ── expire() ──────────► expired
   Going back:  partially_paid, paid     ── markUnpaid() ──────► placed
                paid                     ── markPartiallyPaid() ► partially_paid
+               refunded, partially_refunded ── markPaid() ─────► paid   (a refund the provider reversed)
+               refunded                 ── markPartiallyPaid() ► partially_paid
 ```
 
 The allowed moves:
@@ -96,8 +98,12 @@ The allowed moves:
 | `placed` | `partially_paid`, `paid`, `cancelled`, `expired` |
 | `partially_paid` | `partially_paid`, `paid`, `expired`, and back to `placed` via `markUnpaid()` |
 | `paid` | `partially_paid`, `partially_refunded`, `refunded`, `completed`, and back to `placed` via `markUnpaid()` |
-| `partially_refunded` | `refunded` |
-| `cancelled`, `expired`, `refunded`, `completed` | nothing: these are final |
+| `partially_refunded` | `refunded`, `paid` |
+| `refunded` | `paid`, `partially_paid` |
+| `cancelled`, `expired`, `completed` | nothing: these are final |
+
+A refunded order moves again only when a refund the provider reversed gives its allocation back: the
+order follows the allocation, as it does after a won dispute.
 
 `OrderState::isLive()` is true for `placed` and `partially_paid`, the two states settlement can still
 act on.
@@ -318,7 +324,10 @@ allocation's total and call the order command that matches.
 
 - on every `billing.allocation.recorded` (funding arrived), and
 - after a **chargeback** or **money going back to a lender** has taken funding back. The
-  `PaymentChargedBack` and `LenderAdvanceReturned` notifications tell you the reversals have landed.
+  `PaymentChargedBack` and `LenderAdvanceReturned` notifications tell you the reversals have landed;
+- after a **refund the provider reversed** has given its allocation back: `RefundReversalSettled`.
+  Take the refund out of your refunded total first. A refunded order then moves to `paid`, or to
+  `partially_paid` if only part came back.
 
 Do **not** run it on every `billing.allocation.reversed`. A refund reverses allocation too, and recomputing
 paid state at that point would move a paid order to `partially_paid`. The order would then refuse

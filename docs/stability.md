@@ -361,8 +361,12 @@ package may not fit.
 - **A reserved withdrawal has no cancel.** The only release is `failWithdrawal()`, which needs a
   `GatewayError`. If the gateway is never called, the reservation stays until you record one.
 - **A paid withdrawal cannot be undone.** A provider refund that later turns from succeeded to failed
-  cannot be recorded once the withdrawal is paid, and nothing reverses a posted `balance_payout`.
-  `Refund` behaves the same way.
+  cannot be recorded once the withdrawal is paid, and nothing reverses a posted `balance_payout`. A
+  gateway `Refund` can be reversed with `reverse()`; a withdrawal cannot.
+- **A reversed refund stays in your refunded total until you take it out.** `RefundReversalSettled`
+  tells you when; the already-refunded total you supply to `ChargeRefundability` must drop by it.
+  Reversing an agency placement's refund, and restoring a line-itemised allocation, are not handled:
+  the restoration allocates at order level.
 - **A top-up that named no charge cannot be withdrawn.** A withdrawal must name a charge the balance
   was credited from with `CreditOrigin::prepaymentFor($payment, $charge)`. Prepayments credited with
   `CreditOrigin::of(CreditSource::Prepayment)` or `prepaymentFor($payment)` alone, including every one

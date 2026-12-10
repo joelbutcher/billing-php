@@ -6,6 +6,7 @@ namespace JoelButcher\Billing\Tests\Unit\Financing;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
+use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
@@ -205,6 +206,12 @@ final class LenderAdvanceEventsTest extends TestCase
         self::assertTrue($event->returned()->isEqualTo(Money::of('400.00', 'GBP')));
         self::assertSame(['order-1', 'order-2'], self::values($event->orders()));
         self::assertTrue($event->returnedAt()->isEqualTo(self::at()));
+        self::assertSame(
+            $event instanceof LenderAdvanceClawbackRecorded
+                ? AdvanceReturnKind::Clawback
+                : AdvanceReturnKind::RefundToLender,
+            $event->kind(),
+        );
 
         $restored = $event::fromPayload($payload);
 

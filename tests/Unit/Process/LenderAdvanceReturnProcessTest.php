@@ -11,6 +11,7 @@ use EventSauce\EventSourcing\Message;
 use JoelButcher\Billing\Contracts\Allocation\AllocationId;
 use JoelButcher\Billing\Contracts\Allocation\FundingSourceRef;
 use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
+use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
@@ -282,6 +283,35 @@ final class LenderAdvanceReturnProcessTest extends TestCase
         );
         self::assertSame([], self::announced($process));
         self::assertFalse(self::settled($process));
+    }
+
+    /**
+     * @return iterable<string, array{AdvanceReturn, AdvanceReturnKind}>
+     */
+    public static function everyReturnWithItsKind(): iterable
+    {
+        $returns = \iterator_to_array(self::everyKindOfReturn());
+
+        yield 'clawback' => [$returns['advance_clawback'][0], AdvanceReturnKind::Clawback];
+        yield 'refund to the lender' => [$returns['refund to the lender'][0], AdvanceReturnKind::RefundToLender];
+    }
+
+    #[Test]
+    #[DataProvider('everyReturnWithItsKind')]
+    public function theReturnKeepsItsKindUntilItIsAnnounced(AdvanceReturn $return, AdvanceReturnKind $kind): void
+    {
+        $process = new LenderAdvanceReturnProcess();
+        self::returned($process, self::allocated(['order-1'], self::target('order-1', '120.00')), $return);
+
+        // Remembered while the reversal is in flight, so a stored state still knows it.
+        self::assertSame($kind, $process->state()->returns[0]->kind->unwrapOr(null));
+
+        self::acknowledge($process, 'order-1', '120.00');
+
+        $announced = self::announced($process);
+
+        self::assertCount(1, $announced);
+        self::assertSame($kind, $announced[0]->kind);
     }
 
     #[Test]

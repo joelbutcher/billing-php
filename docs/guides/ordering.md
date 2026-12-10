@@ -78,14 +78,15 @@ end, including persisting the order and replaying it from its events.
 
 ```
   drafted ──place()──► placed ──► partially_paid ──► paid ──► completed
-                                                      │
-                                                      ├──► partially_refunded ──► refunded
-                                                      └──► refunded
+                                                      │           │
+                                                      ├───────────┴──► partially_refunded ──► refunded
+                                                      └──────────────► refunded
 
   Side exits:  drafted, placed          ── cancel() ──────────► cancelled
                placed, partially_paid   ── expire() ──────────► expired
-  Going back:  partially_paid, paid     ── markUnpaid() ──────► placed
-               paid                     ── markPartiallyPaid() ► partially_paid
+  Going back:  partially_paid, paid,
+               partially_refunded       ── markUnpaid() ──────► placed
+               paid, partially_refunded ── markPartiallyPaid() ► partially_paid
                refunded, partially_refunded ── markPaid() ─────► paid   (a refund the provider reversed)
                refunded                 ── markPartiallyPaid() ► partially_paid
 ```
@@ -98,9 +99,10 @@ The allowed moves:
 | `placed` | `partially_paid`, `paid`, `cancelled`, `expired` |
 | `partially_paid` | `partially_paid`, `paid`, `expired`, and back to `placed` via `markUnpaid()` |
 | `paid` | `partially_paid`, `partially_refunded`, `refunded`, `completed`, and back to `placed` via `markUnpaid()` |
-| `partially_refunded` | `refunded`, `paid` |
+| `partially_refunded` | `partially_refunded`, `refunded`, `partially_paid`, `paid`, and back to `placed` via `markUnpaid()` |
 | `refunded` | `paid`, `partially_paid` |
-| `cancelled`, `expired`, `completed` | nothing: these are final |
+| `completed` | `partially_refunded`, `refunded` |
+| `cancelled`, `expired` | nothing: these are final |
 
 A refunded order moves again only when a refund the provider reversed gives its allocation back: the
 order follows the allocation, as it does after a won dispute.
@@ -346,17 +348,27 @@ allocation's total and call the order command that matches.
 
 **When to run it.** Run the handler:
 
-- on every `billing.allocation.recorded` (funding arrived), and
-- after a **chargeback** or **money going back to a lender** has taken funding back. The
-  `PaymentChargedBack` and `LenderAdvanceReturned` notifications tell you the reversals have landed;
+- on every `billing.allocation.recorded` (funding arrived), except on an order in a refund state, which
+  has nothing left to collect;
+- after a **chargeback**, or a **clawback** by a lender, has taken funding back. The `PaymentChargedBack`
+  notification, and `LenderAdvanceReturned` with `kind` `AdvanceReturnKind::Clawback`, tell you the
+  reversals have landed. A partially refunded order falls back to `partially_paid` or `placed` here,
+  because the chargeback took what it still held;
 - after a **refund the provider reversed** has given its allocation back: `RefundReversalSettled`.
-  Take the refund out of your refunded total first. A refunded order then moves to `paid`, or to
-  `partially_paid` if only part came back.
+  Take the refund out of your refunded total first. A refunded or partially refunded order then moves to
+  `paid`, or a refunded one to `partially_paid` if only part came back;
+- when a refund settles against an order that is only **partially paid** (see below).
 
 Do **not** run it on every `billing.allocation.reversed`. A refund reverses allocation too, and recomputing
 paid state at that point would move a paid order to `partially_paid`. The order would then refuse
-`markPartiallyRefunded()`, because refund states can only be reached from `paid`. Refunded state comes
-from the `RefundSettled` notification instead (see [Refunded state](#refunded-state)).
+`markPartiallyRefunded()`, because refund states are reached only from `paid` or `completed`. Refunded
+state comes from the `RefundSettled` notification instead, and from `LenderAdvanceReturned` with `kind`
+`AdvanceReturnKind::RefundToLender` (see [Refunded state](#refunded-state)).
+
+**A refund of a partially paid order takes its funding back.** A refund is a cash movement, and reducing
+what is owed is a credit note's job. An order that was never paid in full has no refund state: when a
+refund settles against it, recompute paid state from the allocation, so the order stays `partially_paid`
+or falls back to `placed`. What it owes stands until a credit note reduces it.
 
 **After a chargeback or a clawback.** The handler marks the order partially paid or unpaid, as above.
 Nothing else needs to reopen: `OrderSettlementProcess` keeps following `instant` and `recurring`
@@ -413,17 +425,54 @@ $order->markPaid(Money::zero('GBP'));   // a zero allocation against a zero amou
 
 ## Refunded state
 
-Refund state is driven by your handler too, from the `RefundSettled` notification that `RefundProcess`
-raises once the money has gone back and its allocation has been reversed (see
-[the refunds guide](refunds.md)). Keep a running refunded total per order and call:
+Refund state is driven by your handler too. Money is given back to the customer in two ways:
 
-- `markPartiallyRefunded(Money $refunded)`: more than zero, less than the amount due.
-- `markRefunded(Money $refunded)`: exactly the amount due.
+- a refund, through the `RefundSettled` notification that `RefundProcess` raises once the money has gone
+  back and its allocation has been reversed (see [the refunds guide](refunds.md));
+- a lender's advance refunded to the lender, through `LenderAdvanceReturned` with `kind`
+  `AdvanceReturnKind::RefundToLender`. It names the orders, not a figure per order: what each order gave
+  back is `funded()`, less what its allocation still holds, less what you have already counted.
 
-Refund states are reached only from `paid`. From `partially_refunded` the only refund move is to `refunded`,
-so call `markPartiallyRefunded()` once, on the first partial refund, and `markRefunded()` when the
-cumulative refunded total reaches the amount due. Further partial refunds in between do not change the
-order's state; track the running total in your projection.
+Keep a running refunded total per order, counting each refund once, and call, with that total:
+
+- `markPartiallyRefunded(Money $refunded)`: more than zero, less than what the order was funded, and more
+  than the total it last recorded;
+- `markRefunded(Money $refunded)`: exactly what the order was funded.
+
+Refund states are reached from `paid` and from `completed`. Call `markPartiallyRefunded()` on every
+partial refund, each time with the new running total, and `markRefunded()` when the total reaches
+`funded()`. The order reads back both figures: `funded()` is what it has been funded in all, which a
+refund is bounded by, and `refunded()` is the total it last recorded.
+
+A total that does not grow throws, so count each refund once and skip the call when the total is no
+more than `refunded()`, as a redelivered notification would leave it. If the order is only partially
+paid, a refund takes its funding back instead (see [above](#paid-state-driven-by-allocation-applied-by-you)),
+and that funding reversal does not count towards the refunded total.
+
+A refund the provider reverses leaves the total too. Take it out of your running total, as the
+[refunds guide](refunds.md#a-refund-the-provider-reverses) says, and run your paid-state handler. When it
+marks a refunded or partially refunded order paid or partially paid again, the order counts the
+allocation that came back as no longer refunded, so `refunded()` drops by that much and `funded()` stays
+as it was.
+
+```php
+// on RefundSettled, or LenderAdvanceReturned with AdvanceReturnKind::RefundToLender
+if (in_array($order->state(), [OrderState::Placed, OrderState::PartiallyPaid], true)) {
+    $recomputePaidState($order);   // a funding reversal: not counted as refunded
+    return;
+}
+
+$refundedTotal = $refundedSoFar->plus($givenBack);   // your running total, each refund counted once
+$funded = $order->funded()->expect('a refunded order was funded');
+
+if (!$refundedTotal->isGreaterThan($order->refunded()->unwrapOr(Money::zero('GBP')))) {
+    return;                        // already recorded, such as a redelivered notification
+}
+
+$refundedTotal->isEqualTo($funded)
+    ? $order->markRefunded($refundedTotal)
+    : $order->markPartiallyRefunded($refundedTotal);
+```
 
 ## Events
 
@@ -475,6 +524,8 @@ the order exactly as it was. Value objects (`OrderLine`, `TaxLine`, `DiscountSna
 | `markPaid()` with anything other than the exact amount due | Paid means fully funded, no more and no less. |
 | `markUnpaid()` on an order that is not paid or partially paid | There is no allocation to reverse. |
 | Cancelling a partially paid or paid order | Money has been allocated; reverse or refund it first. |
+| `markPartiallyRefunded()` or `markRefunded()` on a partially paid order | A refund there takes funding back; recompute paid state instead. |
+| A partial refund total that is no more than the last one recorded | The refunded total only grows. |
 | Setting a deadline, suspending or resuming on an order that is not live | Settlement has nothing left to act on. |
 
 Assert refusals in your tests with `AggregateScenario::thenFailsWith()`, passing part of the message

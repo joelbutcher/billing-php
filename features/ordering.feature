@@ -143,6 +143,61 @@ Feature: Order commitment lifecycle
     When the order is marked refunded with "100.00" GBP
     Then the order state is "refunded"
 
+  Scenario: A partially refunded order takes further partial refunds before the last one
+    Each refund marks the running total refunded so far, which only grows.
+
+    Given a placed "checkout" order worth "100.00" GBP
+    When the order is marked paid with "100.00" GBP
+    And the order is marked partially refunded with "20.00" GBP
+    And the order is marked partially refunded with "50.00" GBP
+    Then the order state is "partially_refunded"
+    When I try to mark the order partially refunded with "50.00" GBP
+    Then the change is rejected
+    When the order is marked refunded with "100.00" GBP
+    Then the order state is "refunded"
+
+  Scenario: A completed order can still be refunded
+    Given a placed "checkout" order worth "100.00" GBP
+    When the order is marked paid with "100.00" GBP
+    And the order is marked complete
+    And the order is marked partially refunded with "30.00" GBP
+    Then the order state is "partially_refunded"
+    When the order is marked refunded with "100.00" GBP
+    Then the order state is "refunded"
+
+  Scenario: A chargeback after a partial refund leaves the order partially paid
+    The refund gave back 20.00 and a chargeback takes 30.00 of the 80.00 the
+    order still held, so 50.00 is still allocated against it.
+
+    Given a placed "checkout" order worth "100.00" GBP
+    When the order is marked paid with "100.00" GBP
+    And the order is marked partially refunded with "20.00" GBP
+    And the order is marked partially paid with "50.00" GBP
+    Then the order state is "partially_paid"
+
+  Scenario: A chargeback of everything a partially refunded order still holds leaves it unpaid
+    Given a placed "checkout" order worth "100.00" GBP
+    When the order is marked paid with "100.00" GBP
+    And the order is marked partially refunded with "20.00" GBP
+    And the order is marked unpaid
+    Then the order state is "placed"
+    And the amount due is "100.00" GBP
+
+  Scenario: Refunding part of a partially paid order takes its funding back
+    A refund is a cash movement. On an order that was never paid in full it
+    takes funding back: the order stays partially paid, or falls back to
+    placed, and what it owes stands until a credit note reduces it.
+
+    Given a placed "checkout" order worth "100.00" GBP
+    When the order is marked partially paid with "40.00" GBP
+    And I try to mark the order partially refunded with "10.00" GBP
+    Then the change is rejected
+    When the order is marked partially paid with "30.00" GBP
+    Then the order state is "partially_paid"
+    And the amount due is "100.00" GBP
+    When the order is marked unpaid
+    Then the order state is "placed"
+
   Scenario: A partially paid order accepts a reset deadline and can expire
     Given a placed "checkout" order worth "100.00" GBP
     When the order is marked partially paid with "20.00" GBP

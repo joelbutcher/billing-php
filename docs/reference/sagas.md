@@ -347,7 +347,8 @@ the lender. One instance per advance, covering every return on it.
   command's causation acknowledges it.
 - **Deadlines:** none.
 - **Notifications:** `LenderAdvanceReturned` once every reversal is acknowledged, naming the orders
-  that are no longer paid for. When nothing was left allocated it is raised at once with no orders,
+  that are no longer paid for and the return's `kind` (a clawback or a refund to the lender), which
+  the state keeps in `LenderAdvanceState::$kind` while the reversals are in flight. When nothing was left allocated it is raised at once with no orders,
   and its `shortfall()` carries the whole return.
 - **Completes:** never. The lender can take more back for as long as any of the advance is left,
   and the record of returns already planned is what makes redelivery safe.
@@ -440,7 +441,7 @@ handlers idempotent.
 | `RefundSettled` | `RefundProcess` | A refund has been paid out and its allocation reversed. `shortfall()` is any part the charge no longer had allocated. |
 | `RefundOutcomeOverdue` | `RefundProcess` | A refund has had no outcome within its window. |
 | `RefundReversalSettled` | `RefundProcess` | The provider reversed a refund after it succeeded, and what the refund took out of the allocation has been given back. Carries the refund, the order, the `refunded` amount, the amount `restored`, any `excess` recorded as an overpayment, and when it was reversed. Take `refunded` out of your refunded total and recompute the order's paid state. |
-| `LenderAdvanceReturned` | `LenderAdvanceReturnProcess` | Money went back to the lender out of an advance (a clawback or a refund to the lender) and its reversals have landed, so the named orders are no longer paid for by that much. `shortfall()` is any part the advance no longer had allocated. |
+| `LenderAdvanceReturned` | `LenderAdvanceReturnProcess` | Money went back to the lender out of an advance (a clawback or a refund to the lender) and its reversals have landed, so the named orders are no longer paid for by that much. `kind` says which: after a clawback the customer still owes it, after a refund to the lender the sale was undone. `shortfall()` is any part the advance no longer had allocated. |
 | `OverlappingTopUpClaimEscalated` | `PrepaymentChargebackProcess` | A top-up was charged back while an earlier claim on it was unresolved. The new claim was not taken on and nothing was recovered for it; a person needs to look. Carries both claims' dispute ids and the envelope id behind it, for deduplication. |
 | `TopUpClaimAwaitingBalanceEscalated` | `PrepaymentChargebackProcess` | A claim on a top-up was resolved, but the saga still does not know which balance to recover from, so the episode can neither recover nor close. Credit the top-up with `CreditOrigin::prepaymentFor()` to let it finish. |
 | `SettlementDiscrepancyEscalated` | `SettlementReconciliationProcess` | A settlement report and the ledger disagree, and a person needs to look. Carries the whole discrepancy. |

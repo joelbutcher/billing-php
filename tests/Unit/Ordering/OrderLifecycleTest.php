@@ -11,6 +11,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psl\Iter;
 
 #[CoversClass(OrderLifecycle::class)]
 final class OrderLifecycleTest extends TestCase
@@ -34,10 +35,14 @@ final class OrderLifecycleTest extends TestCase
             [OrderState::Paid,              OrderState::PartiallyRefunded],
             [OrderState::Paid,              OrderState::Refunded],
             [OrderState::Paid,              OrderState::Completed],
+            [OrderState::PartiallyRefunded, OrderState::PartiallyPaid],
+            [OrderState::PartiallyRefunded, OrderState::PartiallyRefunded],
             [OrderState::PartiallyRefunded, OrderState::Refunded],
             [OrderState::PartiallyRefunded, OrderState::Paid],
             [OrderState::Refunded,          OrderState::Paid],
             [OrderState::Refunded,          OrderState::PartiallyPaid],
+            [OrderState::Completed,         OrderState::PartiallyRefunded],
+            [OrderState::Completed,         OrderState::Refunded],
         ];
     }
 
@@ -85,7 +90,6 @@ final class OrderLifecycleTest extends TestCase
         foreach ([
             OrderState::Cancelled,
             OrderState::Expired,
-            OrderState::Completed,
         ] as $terminal) {
             foreach (OrderState::cases() as $to) {
                 try {
@@ -116,6 +120,7 @@ final class OrderLifecycleTest extends TestCase
     {
         yield 'partially paid' => [OrderState::PartiallyPaid];
         yield 'paid' => [OrderState::Paid];
+        yield 'partially refunded' => [OrderState::PartiallyRefunded];
     }
 
     #[Test]
@@ -132,7 +137,7 @@ final class OrderLifecycleTest extends TestCase
     public static function unfundedStates(): iterable
     {
         foreach (OrderState::cases() as $state) {
-            if ($state === OrderState::PartiallyPaid || $state === OrderState::Paid) {
+            if (Iter\contains([OrderState::PartiallyPaid, OrderState::Paid, OrderState::PartiallyRefunded], $state)) {
                 continue;
             }
 

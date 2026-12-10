@@ -19,6 +19,7 @@ use JoelButcher\Billing\Contracts\Allocation\FundingSourceRef;
 use JoelButcher\Billing\Contracts\CustomerBalance\CreditOrigin;
 use JoelButcher\Billing\Contracts\CustomerBalance\CreditSource;
 use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
+use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
@@ -1535,16 +1536,19 @@ final class ProcessContext implements Context
      * states that accept the move: zero allocated is unpaid, less than due is partially paid, and
      * the full amount is paid.
      */
-    private function recomputePaidState(string $order): void
+    private function recomputePaidState(string $order, bool $fundingTakenBack = false): void
     {
         $allocation = $this->allocations[$order];
         $aggregate = $this->orders[$order];
         $allocated = $allocation->totalAllocated();
         $state = $aggregate->state();
         $id = OrderId::fromString($order);
+        // A partially refunded order falls back only when a chargeback or a clawback takes what it
+        // still holds; new funding arriving leaves its refund state alone.
+        $reversible = $fundingTakenBack ? [OrderState::PartiallyRefunded] : [];
 
         if ($allocated->isZero()) {
-            if (Iter\contains([OrderState::Paid, OrderState::PartiallyPaid], $state)) {
+            if (Iter\contains([OrderState::Paid, OrderState::PartiallyPaid, ...$reversible], $state)) {
                 $aggregate->markUnpaid();
                 $this->deliver(new OrderMarkedUnpaid(), $id);
             }
@@ -1558,6 +1562,7 @@ final class ProcessContext implements Context
                 OrderState::PartiallyPaid,
                 OrderState::Paid,
                 OrderState::Refunded,
+                ...$reversible,
             ], $state)) {
                 $aggregate->markPartiallyPaid($allocated);
                 $this->deliver(new OrderMarkedPartiallyPaid($allocated), $id);
@@ -1578,24 +1583,60 @@ final class ProcessContext implements Context
     }
 
     /**
-     * The consumer's refunded-state handler: a running refunded total per order, marked refunded
-     * once it reaches the amount due and partially refunded the first time before that.
+     * Money given back on an order. On a partially paid or unpaid order it is a funding reversal,
+     * so paid state is recomputed; on a paid or completed order it is a refund.
+     */
+    private function giveBack(OrderId $order, Money $amount): void
+    {
+        if (Iter\contains([OrderState::Placed, OrderState::PartiallyPaid], $this->orders[$order->value]->state())) {
+            $this->recomputePaidState($order->value);
+
+            return;
+        }
+
+        $this->recordRefund($order, $amount);
+    }
+
+    /**
+     * What a refund to the lender gave back on one order. The notification names the orders, not
+     * a figure per order, so it is what the order no longer holds, less what it already counted.
+     */
+    private function refundedToLender(OrderId $order): Money
+    {
+        $funded = $this->orders[$order->value]->funded()->expect('an order the advance funded was marked funded');
+
+        return $funded
+            ->minus($this->allocations[$order->value]->totalAllocated())
+            ->minus($this->refundedPerOrder[$order->value] ?? Money::zero(self::CURRENCY));
+    }
+
+    /**
+     * The consumer's refunded-state handler: a running refunded total per order, counting each refund
+     * once, marked refunded once it reaches what the order was funded and partially refunded with the
+     * running total before that. A total that has not grown is skipped, since the order refuses it.
      */
     private function recordRefund(OrderId $order, Money $refunded): void
     {
         $aggregate = $this->orders[$order->value];
         $total = ($this->refundedPerOrder[$order->value] ?? Money::zero(self::CURRENCY))->plus($refunded);
         $this->refundedPerOrder[$order->value] = $total;
-        $due = $aggregate->amountDue()->expect('a refunded order has been placed');
+        $funded = $aggregate->funded()->expect('a refunded order was marked funded');
 
-        if ($total->isEqualTo($due)) {
+        if (!$total->isGreaterThan($aggregate->refunded()->unwrapOr(Money::zero(self::CURRENCY)))) {
+            return;
+        }
+
+        if ($total->isEqualTo($funded)) {
             $aggregate->markRefunded($total);
             $this->deliver(new OrderMarkedRefunded($total), $order);
 
             return;
         }
 
-        if ($aggregate->state() === OrderState::Paid) {
+        if (Iter\contains(
+            [OrderState::Paid, OrderState::Completed, OrderState::PartiallyRefunded],
+            $aggregate->state(),
+        )) {
             $aggregate->markPartiallyRefunded($total);
             $this->deliver(new OrderMarkedPartiallyRefunded($total), $order);
         }
@@ -1824,21 +1865,32 @@ final class ProcessContext implements Context
 
     /**
      * The notifications a consumer acts on. A chargeback or a clawback has taken money back, so
-     * paid state is recomputed; a settled refund moves refunded state. A refund's reversal alone
-     * triggers nothing.
+     * paid state is recomputed; a settled refund or a refund to the lender gives money back. A
+     * refund's reversal alone triggers nothing.
      */
     private function queueConsumerHandler(object $notification): void
     {
+        if (
+            $notification instanceof LenderAdvanceReturned
+            && $notification->kind === AdvanceReturnKind::RefundToLender
+        ) {
+            foreach ($notification->orders as $order) {
+                $this->consumerWork[] = fn() => $this->giveBack($order, $this->refundedToLender($order));
+            }
+
+            return;
+        }
+
         if ($notification instanceof PaymentChargedBack || $notification instanceof LenderAdvanceReturned) {
             foreach ($notification->orders as $order) {
-                $this->consumerWork[] = fn() => $this->recomputePaidState($order->value);
+                $this->consumerWork[] = fn() => $this->recomputePaidState($order->value, fundingTakenBack: true);
             }
 
             return;
         }
 
         if ($notification instanceof RefundSettled) {
-            $this->consumerWork[] = fn() => $this->recordRefund($notification->order, $notification->reversed);
+            $this->consumerWork[] = fn() => $this->giveBack($notification->order, $notification->reversed);
 
             return;
         }

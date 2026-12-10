@@ -179,6 +179,22 @@ final class OrderingContext implements Context
         $this->requireOrder()->markPartiallyRefunded(Money::of($amount, 'GBP'));
     }
 
+    #[When('I try to mark the order partially refunded with :amount GBP')]
+    public function tryToMarkPartiallyRefunded(string $amount): void
+    {
+        try {
+            $this->markPartiallyRefunded($amount);
+        } catch (Throwable $rejection) {
+            $this->rejection = $rejection;
+        }
+    }
+
+    #[When('the order is marked complete')]
+    public function completeTheOrder(): void
+    {
+        $this->requireOrder()->complete();
+    }
+
     #[When('the order is marked refunded with :amount GBP')]
     public function markRefunded(string $amount): void
     {

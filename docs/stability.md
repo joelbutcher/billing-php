@@ -87,7 +87,8 @@ Their string values are permanent. Cases may be added, never renamed.
 The phases the sagas keep are not written into a payload, but they are stored in saga state, so their
 values are permanent in the same way: `SettlementPhase`, `PaymentCollectionPhase`,
 `PaymentCompensationPhase`, `RefundOutcome` and `PrepaymentChargebackPhase` (`unstarted`, `watching`,
-`awaiting_balance`, `recovering`, `recovered`, `restoring`).
+`awaiting_balance`, `recovering`, `recovered`, `restoring`), and `AdvanceReturnKind` (`clawback`,
+`refund_to_lender`), which `LenderAdvanceState::$kind` keeps.
 
 ### Saga state
 
@@ -101,7 +102,11 @@ A state class may gain a field. Usually it has a default, so state saved before 
 rebuilds: have your mapper read a missing key as "not stored yet" rather than as corrupt data. Before
 `v1.0.0`, a beta may instead add a **required** field, when no default would be safe. That release's
 upgrade note says how to backfill the field from your event store, so a saga started before the upgrade
-can still finish after it. See [Serializing state](integration.md#serializing-state).
+can still finish after it. `LenderAdvanceState::$kind` is one: a return's kind cannot be guessed, so
+it is required, and a store backfills it from the event that started the return
+(`billing.lender_advance.clawback_recorded` is `clawback`, `billing.lender_advance.refunded_to_lender`
+is `refund_to_lender`; an advance's own state holds none). See
+[Serializing state](integration.md#serializing-state).
 
 `OrderSettlementState::$shortfall` is a field with a default: state saved before it existed rebuilds as
 `None`. It holds a `ShortfallClaim`, whose fields (`balance`, `amount`, `recorded`, `settled`,
@@ -283,13 +288,12 @@ package may not fit.
   but no saga reverses that line's allocation.
 - **Mandates belong to a payment, not a customer.** A mandate reference is attached to a single
   direct-debit payment. There is no customer-level mandate lifecycle.
-- **An order records one step of partial refunding.** Refund states can only be reached from `paid`,
-  and a further refund moves `partially_refunded` only on to `refunded` (a refund the provider
-  reverses can take it back to `paid`). A partially paid order has no refunded
-  state, a completed order refuses a refund, and further partial refunds do not change the order's
-  state; keep the running total in your projection. An order funded by two sources therefore cannot
-  record both being given back (a deposit refunded and a lender's advance returned): the money and the
-  allocation unwind, but the order's state cannot follow. See [Ordering](guides/ordering.md#refunded-state).
+- **A partially refunded order that is charged back is not collected again.** Its settlement process
+  closed when it was partially refunded, so after a chargeback takes it back to `partially_paid` no saga
+  allocates a later payment to it. Allocate one yourself with `AllocateFunding`, or expire the order.
+  If a provider then reverses one of its refunds, the order cannot tell the allocation that came back
+  from new funding, so it still counts that refund in `refunded()` and `funded()`, and a later refund of
+  the same money is refused.
 - **Some follow-up money movements are yours.** No saga reverses a customer-balance application when
   the order it paid is refunded or charged back, and none disposes of an allocation overpayment
   (refund it, or credit it to the balance). See

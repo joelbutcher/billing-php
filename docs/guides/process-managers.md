@@ -126,8 +126,8 @@ Some steps are deliberately left to you:
   amount due, open an allocation stream for it (`Allocation::open()`) and make it findable by
   your `ObligationTargetResolver`.
 - **Mark the order paid.** Sagas allocate money; they do not change the order's paid state. On
-  `billing.allocation.recorded`, and after the `PaymentChargedBack` and `LenderAdvanceReturned`
-  notifications, read the allocation total and call `markPaid()`, `markPartiallyPaid()` or
+  `billing.allocation.recorded`, and after the `PaymentChargedBack` notification and a
+  `LenderAdvanceReturned` for a clawback, read the allocation total and call `markPaid()`, `markPartiallyPaid()` or
   `markUnpaid()`. Not on every `billing.allocation.reversed`: a refund's reversal must leave the order `paid` so
   that your `RefundSettled` handler can mark it refunded. Keep running the handler on
   `billing.allocation.recorded` after a chargeback or clawback too: that is how an order the customer pays
@@ -349,7 +349,7 @@ should act on. Subscribe to the ones you care about; each is a plain `final read
 | `RefundSettled` | `RefundProcess` | Update the order's refunded state |
 | `RefundOutcomeOverdue` | `RefundProcess` | Investigate a refund nobody answered |
 | `RefundReversalSettled` | `RefundProcess` | Take the refund out of your refunded total, recompute paid state, and decide how to pay the customer |
-| `LenderAdvanceReturned` | `LenderAdvanceReturnProcess` | Money went back to the lender and the named orders are paid for by that much less; recompute their paid state and decide whether to collect another way |
+| `LenderAdvanceReturned` | `LenderAdvanceReturnProcess` | Money went back to the lender and the named orders are paid for by that much less. For a clawback (`kind` is `AdvanceReturnKind::Clawback`), recompute their paid state and decide whether to collect another way; for a refund to the lender, add it to their refunded totals |
 | `OverlappingTopUpClaimEscalated` | `PrepaymentChargebackProcess` | Investigate a claim made while an earlier one on the same top-up was unresolved; nothing was recovered for it |
 | `TopUpClaimAwaitingBalanceEscalated` | `PrepaymentChargebackProcess` | Find the top-up's balance and credit it with `prepaymentFor()`; the episode waits until then |
 | `SettlementDiscrepancyEscalated` | `SettlementReconciliationProcess` | Open a ticket for finance |

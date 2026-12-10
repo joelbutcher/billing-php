@@ -646,7 +646,8 @@ final class OrderPolicyTest extends TestCase
         OrderPolicy::assertCanBeMarkedPartiallyRefunded(
             OrderState::Paid,
             $this->gbp(),
-            Some(Money::of('100.00', 'GBP')),
+            Money::of('100.00', 'GBP'),
+            Money::zero('GBP'),
             Money::of('40.00', 'GBP'),
         );
         $this->expectNotToPerformAssertions();
@@ -661,7 +662,8 @@ final class OrderPolicyTest extends TestCase
         OrderPolicy::assertCanBeMarkedPartiallyRefunded(
             OrderState::Paid,
             $this->gbp(),
-            Some(Money::of('100.00', 'GBP')),
+            Money::of('100.00', 'GBP'),
+            Money::zero('GBP'),
             Money::of('40.00', 'EUR'),
         );
     }
@@ -676,7 +678,8 @@ final class OrderPolicyTest extends TestCase
         OrderPolicy::assertCanBeMarkedPartiallyRefunded(
             OrderState::Placed,
             $this->gbp(),
-            Some(Money::of('100.00', 'GBP')),
+            Money::of('100.00', 'GBP'),
+            Money::zero('GBP'),
             Money::of('40.00', 'GBP'),
         );
     }
@@ -691,8 +694,52 @@ final class OrderPolicyTest extends TestCase
         OrderPolicy::assertCanBeMarkedPartiallyRefunded(
             OrderState::Paid,
             $this->gbp(),
-            Some(Money::of('100.00', 'GBP')),
             Money::of('100.00', 'GBP'),
+            Money::zero('GBP'),
+            Money::of('100.00', 'GBP'),
+        );
+    }
+
+    #[Test]
+    public function aPartiallyRefundedOrderTakesAFurtherPartialRefund(): void
+    {
+        OrderPolicy::assertCanBeMarkedPartiallyRefunded(
+            OrderState::PartiallyRefunded,
+            $this->gbp(),
+            Money::of('100.00', 'GBP'),
+            Money::of('40.00', 'GBP'),
+            Money::of('70.00', 'GBP'),
+        );
+        $this->expectNotToPerformAssertions();
+    }
+
+    #[Test]
+    public function aCompletedOrderCanBeRefunded(): void
+    {
+        OrderPolicy::assertCanBeMarkedRefunded(
+            OrderState::Completed,
+            $this->gbp(),
+            Money::of('100.00', 'GBP'),
+            Money::zero('GBP'),
+            Money::of('100.00', 'GBP'),
+        );
+        $this->expectNotToPerformAssertions();
+    }
+
+    #[Test]
+    public function aPartiallyPaidOrderCannotBeMarkedPartiallyRefunded(): void
+    {
+        // A refund of part of what a partially paid order received takes its funding back;
+        // it is a paid-state change, not a refund state.
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('Cannot mark partially refunded an order in the partially_paid state.');
+
+        OrderPolicy::assertCanBeMarkedPartiallyRefunded(
+            OrderState::PartiallyPaid,
+            $this->gbp(),
+            Money::of('40.00', 'GBP'),
+            Money::zero('GBP'),
+            Money::of('10.00', 'GBP'),
         );
     }
 
@@ -702,7 +749,8 @@ final class OrderPolicyTest extends TestCase
         OrderPolicy::assertCanBeMarkedRefunded(
             OrderState::Paid,
             $this->gbp(),
-            Some(Money::of('100.00', 'GBP')),
+            Money::of('100.00', 'GBP'),
+            Money::zero('GBP'),
             Money::of('100.00', 'GBP'),
         );
         $this->expectNotToPerformAssertions();
@@ -717,7 +765,8 @@ final class OrderPolicyTest extends TestCase
         OrderPolicy::assertCanBeMarkedRefunded(
             OrderState::Paid,
             $this->gbp(),
-            Some(Money::of('100.00', 'GBP')),
+            Money::of('100.00', 'GBP'),
+            Money::zero('GBP'),
             Money::of('99.00', 'GBP'),
         );
     }
@@ -731,7 +780,8 @@ final class OrderPolicyTest extends TestCase
         OrderPolicy::assertCanBeMarkedRefunded(
             OrderState::Paid,
             $this->gbp(),
-            Some(Money::of('100.00', 'GBP')),
+            Money::of('100.00', 'GBP'),
+            Money::zero('GBP'),
             Money::of('100.00', 'EUR'),
         );
     }
@@ -745,7 +795,8 @@ final class OrderPolicyTest extends TestCase
         OrderPolicy::assertCanBeMarkedRefunded(
             OrderState::Placed,
             $this->gbp(),
-            Some(Money::of('100.00', 'GBP')),
+            Money::of('100.00', 'GBP'),
+            Money::zero('GBP'),
             Money::of('100.00', 'GBP'),
         );
     }

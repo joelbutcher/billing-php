@@ -235,30 +235,38 @@ final class OrderPolicy
     }
 
     /**
-     * @param Option<Money> $amountDue
+     * `$refunded` is the order's running refunded total, including this refund.
+     *
+     * @param Money $funded what the order was last marked funded, paid in full when it reached a refund state
+     * @param Money $alreadyRefunded the running refunded total the order last recorded
      */
     public static function assertCanBeMarkedPartiallyRefunded(
         OrderState $state,
         Currency $currency,
-        Option $amountDue,
+        Money $funded,
+        Money $alreadyRefunded,
         Money $refunded,
     ): void {
         OrderMutationPolicy::assertCurrencyMatches($currency, $refunded->getCurrency(), 'refund');
         OrderLifecycle::transitionTo($state, OrderState::PartiallyRefunded, 'mark partially refunded');
-        OrderAllocationPolicy::assertPartialRefund($amountDue->expect(self::AMOUNT_DUE_ABSENT), $refunded);
+        OrderAllocationPolicy::assertPartialRefund($funded, $alreadyRefunded, $refunded);
     }
 
     /**
-     * @param Option<Money> $amountDue
+     * `$refunded` is the order's running refunded total, including this refund.
+     *
+     * @param Money $funded what the order was last marked funded, paid in full when it reached a refund state
+     * @param Money $alreadyRefunded the running refunded total the order last recorded
      */
     public static function assertCanBeMarkedRefunded(
         OrderState $state,
         Currency $currency,
-        Option $amountDue,
+        Money $funded,
+        Money $alreadyRefunded,
         Money $refunded,
     ): void {
         OrderMutationPolicy::assertCurrencyMatches($currency, $refunded->getCurrency(), 'refund');
         OrderLifecycle::transitionTo($state, OrderState::Refunded, 'mark refunded');
-        OrderAllocationPolicy::assertFullRefund($amountDue->expect(self::AMOUNT_DUE_ABSENT), $refunded);
+        OrderAllocationPolicy::assertFullRefund($funded, $alreadyRefunded, $refunded);
     }
 }

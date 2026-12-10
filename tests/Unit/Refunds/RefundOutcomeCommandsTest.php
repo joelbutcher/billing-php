@@ -25,6 +25,7 @@ use Superscript\Monads\Option\None;
 #[CoversClass(SucceedRefund::class)]
 #[CoversClass(SucceedRefundFromGateway::class)]
 #[CoversClass(FailRefund::class)]
+#[CoversClass(ReverseRefund::class)]
 final class RefundOutcomeCommandsTest extends TestCase
 {
     private static function refundId(): RefundId

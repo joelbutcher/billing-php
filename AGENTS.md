@@ -87,6 +87,11 @@ fields, and always within a `tenant_id`. It must be idempotent under redelivery,
 rolls back. `examples/support/ProcessRunner.php` is the reference runner: correlate → route → load state → resolve
 facts → handle → save (compare-and-set) → apply effects in order.
 
+Ship a saga only when, without it, the core's own facts could contradict each other (an advance returned while the
+order's allocation still reads as paid). A business choice is the consumer's: whether a default undoes the sale, or
+whether to waive a balance. The consumer decides and issues a command. Policies are invariants and are not pluggable.
+When a flow needs a business decision, it takes it as a pre-resolved fact through a small interface.
+
 ### Paid state comes from allocation
 
 An order is paid because funds were **allocated** to it (the Allocation context), not because a payment succeeded.

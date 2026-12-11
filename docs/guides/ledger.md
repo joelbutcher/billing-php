@@ -196,6 +196,7 @@ It has 18 methods:
 | `customerBalance(string)` | `customer_balance:{residency}` | liability |
 | `taxLiability(string)` | `tax_liability:{code}` | liability |
 | `badDebt()` | `bad_debt` | expense |
+| `waivers()` | `waivers` | expense |
 | `goodwillCredits()` | `goodwill_credits` | expense |
 | `creditNotes()` | `credit_notes` | contra-income |
 | `refunds()` | `refunds` | contra-income |
@@ -497,6 +498,10 @@ $writeOff = new Transaction(
 
 $ledger->recordTransaction($writeOff, $policies->post($writeOff, $chart));
 ```
+
+A write-off is a failure to collect. When the business instead chooses not to collect what an order owes,
+record a `ShortfallWaiver`, which posts `Dr waivers / Cr accounts_receivable` and keeps `bad_debt` clean.
+See [Waiving what an order owes](allocation.md#waiving-what-an-order-owes).
 
 Deciding when a debt is bad (after how many reminders, how long overdue) is your dunning process's job.
 

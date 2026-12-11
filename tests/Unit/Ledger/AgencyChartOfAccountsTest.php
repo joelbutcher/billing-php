@@ -105,6 +105,15 @@ final class AgencyChartOfAccountsTest extends TestCase
     }
 
     #[Test]
+    public function waiversIsAnExpense(): void
+    {
+        $account = $this->chart->waivers();
+
+        self::assertSame('waivers', $account->code);
+        self::assertSame(AccountType::Expense, $account->type);
+    }
+
+    #[Test]
     public function theSharedMerchantAccountsAreUnchanged(): void
     {
         self::assertSame('accounts_receivable', $this->chart->accountsReceivable()->code);

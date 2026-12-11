@@ -14,4 +14,5 @@ enum FundingSourceKind: string
     case CapturedPayment = 'captured_payment';
     case BalanceApplication = 'balance_application';
     case LenderAdvance = 'lender_advance';
+    case Waiver = 'waiver';
 }

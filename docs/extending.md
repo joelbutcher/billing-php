@@ -391,6 +391,7 @@ extend `PaymentGateway`, name one coherent ability, take a request object, and r
 | `customerBalance(string $residency)` | Stored customer credit, e.g. `internal` |
 | `taxLiability(string $code)` | Tax owed under one tax code |
 | `badDebt()` | Receivables written off |
+| `waivers()` | Receivables the business chose not to collect |
 | `goodwillCredits()` | Credit granted at your own cost |
 | `creditNotes()` | Credit granted because a sale was overstated |
 | `refunds()` | Money returned to customers |

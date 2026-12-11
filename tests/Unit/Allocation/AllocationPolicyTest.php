@@ -346,4 +346,39 @@ final class AllocationPolicyTest extends TestCase
         self::assertSame([], $match->applied);
         self::assertTrue($match->excess->isEqualTo(Money::of('50.00', 'GBP')));
     }
+
+    #[Test]
+    public function aWaiverWithinWhatIsOwedIsAllowed(): void
+    {
+        AllocationPolicy::assertWaivable(Money::of('200.00', 'GBP'), Money::of('200.00', 'GBP'));
+        AllocationPolicy::assertWaivable(Money::of('200.00', 'GBP'), Money::of('0.01', 'GBP'));
+        $this->expectNotToPerformAssertions();
+    }
+
+    #[Test]
+    public function aWaiverLargerThanWhatIsOwedIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('only GBP 200.00 is owed');
+
+        AllocationPolicy::assertWaivable(Money::of('200.00', 'GBP'), Money::of('200.01', 'GBP'));
+    }
+
+    #[Test]
+    public function aWaiverInAnotherCurrencyIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('A waiver must be in GBP, the currency the order owes.');
+
+        AllocationPolicy::assertWaivable(Money::of('200.00', 'GBP'), Money::of('50.00', 'USD'));
+    }
+
+    #[Test]
+    public function aWaiverOfNothingIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('A waiver must be more than zero.');
+
+        AllocationPolicy::assertWaivable(Money::of('200.00', 'GBP'), Money::of('0.00', 'GBP'));
+    }
 }

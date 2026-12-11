@@ -33,6 +33,32 @@ final class AllocationPolicy
     }
 
     /**
+     * A waiver closes what the order still owes, so unlike money arriving it is never
+     * capped and spilled: more than is owed would be an overpayment of nothing, and is
+     * refused. A waiver in another currency is refused for the same reason, since it
+     * could not be set against what is owed.
+     *
+     * @param Money $remaining what the order still owes: nothing, once it is closed
+     * @param Money $amount    what the business is giving up
+     */
+    public static function assertWaivable(Money $remaining, Money $amount): void
+    {
+        $currency = $remaining->getCurrency();
+
+        if (!$amount->getCurrency()->is($currency)) {
+            throw new DomainException("A waiver must be in {$currency}, the currency the order owes.");
+        }
+
+        if (!$amount->isPositive()) {
+            throw new DomainException('A waiver must be more than zero.');
+        }
+
+        if ($amount->isGreaterThan($remaining)) {
+            throw new DomainException("only {$currency} {$remaining->getAmount()} is owed");
+        }
+    }
+
+    /**
      * Validate a line-level split and match each slice against its line, returning
      * the per-line amounts to record and the total excess.
      *

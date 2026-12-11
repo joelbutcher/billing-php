@@ -292,6 +292,9 @@ allocation for it.
 A commission clawback is none of these. It gives back commission, not the advance, and moves no
 allocation.
 
+When a return leaves the customer owing a remainder that the business chooses not to collect, record that
+as a waiver rather than a write-off. See [Waiving what an order owes](allocation.md#waiving-what-an-order-owes).
+
 ## Deposits, several orders and overpayment
 
 Allocation does all of this, exactly as for any other money:

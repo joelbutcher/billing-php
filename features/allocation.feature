@@ -83,3 +83,30 @@ Feature: Allocation matching engine
     And captured payment "pay-2" allocates "5.00" GBP line-level to "goods"
     Then the allocation to line "goods" is "30.00" GBP
     And an "billing.allocation.overpayment_detected" fact for "5.00" GBP is emitted
+
+  Scenario: A shortfall the business chooses not to collect is waived, not written off
+    A waiver is a decision, so it posts to waivers and not to bad_debt. It closes
+    what the order owes, so the order reads as paid.
+
+    Given an obligation of "900.00" GBP for order "order-1"
+    And a lender advance "adv-1" has allocated "900.00" GBP
+    And lender advance "adv-1" has given back "200.00" GBP
+    When the business waives "200.00" GBP on the order under reference "WVR-1"
+    Then the waiver is a "shortfall_waiver" transaction of "200.00" GBP
+    And the waiver posts "Dr waivers / Cr accounts_receivable"
+    And the remaining is "0.00" GBP
+
+  Scenario: A waiver larger than what the order still owes is refused
+    Given an obligation of "900.00" GBP for order "order-1"
+    And a lender advance "adv-1" has allocated "700.00" GBP
+    When the business waives "200.01" GBP on the order under reference "WVR-1"
+    Then the waiver is refused because "only GBP 200.00 is owed"
+    And the remaining is "200.00" GBP
+
+  Scenario: The same waiver delivered twice is recorded once
+    Given an obligation of "900.00" GBP for order "order-1"
+    And a lender advance "adv-1" has allocated "700.00" GBP
+    And the business has waived "200.00" GBP on the order under reference "WVR-1"
+    When the business waives "200.00" GBP on the order under reference "WVR-1"
+    Then no allocation fact is emitted
+    And the remaining is "0.00" GBP

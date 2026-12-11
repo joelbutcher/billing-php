@@ -36,6 +36,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToBalance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToLender;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\ShortfallWaiver;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferFromOperating;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferToOperating;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\WriteOff;
@@ -216,6 +217,7 @@ final class TransactionTypeNames
             new CommissionClawback(),
             new PriceReduction(),
             new RefundReversal(),
+            new ShortfallWaiver(),
         );
     }
 

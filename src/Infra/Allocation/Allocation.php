@@ -10,6 +10,7 @@ use JoelButcher\Billing\Contracts\Allocation\AllocatedAmount;
 use JoelButcher\Billing\Contracts\Allocation\AllocationAggregateRoot;
 use JoelButcher\Billing\Contracts\Allocation\AllocationId;
 use JoelButcher\Billing\Contracts\Allocation\FundingCapacity;
+use JoelButcher\Billing\Contracts\Allocation\FundingSourceKind;
 use JoelButcher\Billing\Contracts\Allocation\FundingSourceRef;
 use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
@@ -100,10 +101,20 @@ final class Allocation implements AllocationAggregateRoot
     public function allocate(FundingSourceRef $source, Money $offered, FundingCapacity $capacity): void
     {
         AllocationPolicy::assertCanAllocateAtOrderLevel($this->lineCaps);
-        $match = AllocationMatching::match(
-            $offered,
-            $this->closed ? Money::zero($this->obligationTotal->getCurrency()) : $this->remaining(),
-        );
+
+        if ($source->kind === FundingSourceKind::Waiver) {
+            // A waiver is a decision, not money arriving, so the same decision redelivered is
+            // the same fact rather than a second one, and one that outruns the order is refused
+            // rather than spilled. What it has already closed is no longer owed, so the replay
+            // check comes first.
+            if ($this->hasAlreadyWaived($source, $offered)) {
+                return;
+            }
+
+            AllocationPolicy::assertWaivable($this->owed(), $offered);
+        }
+
+        $match = AllocationMatching::match($offered, $this->owed());
         AllocationGuards::assertWithinFundingCapacity($source, $offered, $capacity);
 
         $this->recordMatch($source, $match, ObligationRef::forOrder($this->order));
@@ -185,6 +196,25 @@ final class Allocation implements AllocationAggregateRoot
     public function overpaymentExcess(): Money
     {
         return $this->overpaymentExcess;
+    }
+
+    /**
+     * What the order can still take: nothing once it is closed, whatever its total says.
+     */
+    private function owed(): Money
+    {
+        return $this->closed ? Money::zero($this->obligationTotal->getCurrency()) : $this->remaining();
+    }
+
+    private function hasAlreadyWaived(FundingSourceRef $source, Money $offered): bool
+    {
+        if (!$offered->getCurrency()->is($this->obligationTotal->getCurrency())) {
+            return false;
+        }
+
+        $waived = $this->netAllocatedBy($source, ObligationRef::forOrder($this->order));
+
+        return $waived->isPositive() && $waived->isEqualTo($offered);
     }
 
     private function allocatedToKey(string $key): Money

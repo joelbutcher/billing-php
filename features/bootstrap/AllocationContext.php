@@ -6,6 +6,7 @@ use Behat\Behat\Context\Context;
 use Behat\Step\Given;
 use Behat\Step\Then;
 use Behat\Step\When;
+use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Allocation\AllocatedAmount;
 use JoelButcher\Billing\Contracts\Allocation\AllocationId;
@@ -13,10 +14,19 @@ use JoelButcher\Billing\Contracts\Allocation\FundingCapacity;
 use JoelButcher\Billing\Contracts\Allocation\FundingSourceKind;
 use JoelButcher\Billing\Contracts\Allocation\FundingSourceRef;
 use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
+use JoelButcher\Billing\Contracts\Ledger\Transaction;
+use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Core\Allocation\AllocationEventNames;
+use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
+use JoelButcher\Billing\Core\Ledger\DefaultPostingPolicy;
+use JoelButcher\Billing\Core\Ledger\ShortfallWaiverTransactionFactory;
+use JoelButcher\Billing\Core\Ledger\SingleBank;
 use JoelButcher\Billing\Infra\Allocation\Allocation;
+use PHPUnit\Framework\Assert;
+use Psl\Str;
+use Psl\Vec;
 
 /**
  * Acceptance steps for the Allocation context. Drives the production
@@ -32,6 +42,10 @@ final class AllocationContext implements Context
     private string $secondOrder = '';
 
     private bool $rejected = false;
+
+    private ?string $refusal = null;
+
+    private ?Transaction $waiver = null;
 
     /** @var list<object> */
     private array $lastEvents = [];
@@ -178,6 +192,88 @@ final class AllocationContext implements Context
             Money::of($amount, 'GBP'),
         );
         $this->lastEvents = $allocation->releaseEvents();
+    }
+
+    #[Given('a lender advance :source has allocated :amount GBP')]
+    public function aLenderAdvanceHasAllocated(string $source, string $amount): void
+    {
+        $this->first()->allocate(
+            FundingSourceRef::lenderAdvance($source),
+            Money::of($amount, 'GBP'),
+            FundingCapacity::exactly(Money::of($amount, 'GBP')),
+        );
+    }
+
+    #[Given('lender advance :source has given back :amount GBP')]
+    public function aLenderAdvanceHasGivenBack(string $source, string $amount): void
+    {
+        $this->first()->reverse(
+            FundingSourceRef::lenderAdvance($source),
+            ObligationRef::forOrder(OrderId::fromString($this->firstOrder)),
+            Money::of($amount, 'GBP'),
+        );
+    }
+
+    #[When('the business waives :amount GBP on the order under reference :reference')]
+    #[Given('the business has waived :amount GBP on the order under reference :reference')]
+    public function theBusinessWaives(string $amount, string $reference): void
+    {
+        $money = Money::of($amount, 'GBP');
+        $allocation = $this->first();
+        $this->refusal = null;
+
+        try {
+            $allocation->allocate(FundingSourceRef::waiver($reference), $money, FundingCapacity::exactly($money));
+            $this->lastEvents = $allocation->releaseEvents();
+            $this->waiver = ShortfallWaiverTransactionFactory::forWaiver(
+                TransactionId::fromString("txn-{$reference}"),
+                OrderId::fromString($this->firstOrder),
+                $money,
+                $reference,
+                Instant::of(1_750_000_000),
+            );
+        } catch (DomainException $refused) {
+            $this->refusal = $refused->getMessage();
+        }
+    }
+
+    #[Then('the waiver is a :type transaction of :amount GBP')]
+    public function theWaiverIsATransaction(string $type, string $amount): void
+    {
+        $waiver = $this->waiver ?? throw new RuntimeException('No waiver was recorded.');
+
+        Assert::assertSame($type, $waiver->type->wireName());
+        Assert::assertTrue($waiver->money->isEqualTo(Money::of($amount, 'GBP')), "Recorded {$waiver->money}.");
+    }
+
+    #[Then('the waiver posts :posting')]
+    public function theWaiverPosts(string $posting): void
+    {
+        $waiver = $this->waiver ?? throw new RuntimeException('No waiver was recorded.');
+        $entry = new DefaultPostingPolicy(new SingleBank('main'))->post($waiver, new DefaultChartOfAccounts());
+        $debits = Vec\map(
+            Vec\filter($entry->lines->toArray(), static fn($line): bool => $line->isDebit()),
+            static fn($line): string => "Dr {$line->account->code}",
+        );
+        $credits = Vec\map(
+            Vec\filter($entry->lines->toArray(), static fn($line): bool => $line->isCredit()),
+            static fn($line): string => "Cr {$line->account->code}",
+        );
+
+        Assert::assertSame($posting, Str\join([...$debits, ...$credits], ' / '));
+    }
+
+    #[Then('the waiver is refused because :reason')]
+    public function theWaiverIsRefused(string $reason): void
+    {
+        Assert::assertNotNull($this->refusal, 'The waiver was not refused.');
+        Assert::assertStringContainsString($reason, $this->refusal);
+    }
+
+    #[Then('no allocation fact is emitted')]
+    public function noAllocationFactIsEmitted(): void
+    {
+        Assert::assertSame([], $this->lastEvents);
     }
 
     #[Then('the total allocated is :amount GBP')]

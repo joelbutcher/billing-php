@@ -1036,4 +1036,197 @@ final class AllocationTest extends TestCase
             ))
             ->thenFailsWith(DomainException::class, 'only 50.00 GBP of it is unallocated');
     }
+
+    private static function waiver(string $reference = 'WVR-1'): FundingSourceRef
+    {
+        return FundingSourceRef::waiver($reference);
+    }
+
+    #[Test]
+    public function aWaiverWithinWhatIsOwedIsAllowed(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('150.00'),
+                self::whole(self::gbp('150.00')),
+            ))
+            ->then(self::recorded('150.00', source: self::waiver()))
+            ->andState(static fn(Allocation $allocation) => self::assertRemaining($allocation, self::gbp('50.00')));
+    }
+
+    #[Test]
+    public function aWaiverClosesWhatTheOrderOwes(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('200.00'),
+                self::whole(self::gbp('200.00')),
+            ))
+            ->then(self::recorded('200.00', source: self::waiver()))
+            ->andState(static fn(Allocation $allocation) => self::assertRemaining($allocation, self::gbp('0.00')));
+    }
+
+    #[Test]
+    public function aWaiverLargerThanWhatIsOwedIsRefusedRatherThanSpilledAsAnOverpayment(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('200.01'),
+                self::whole(self::gbp('200.01')),
+            ))
+            ->thenFailsWith(DomainException::class, 'only GBP 200.00 is owed');
+    }
+
+    #[Test]
+    public function aWaiverInAnotherCurrencyIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                Money::of('50.00', 'USD'),
+                FundingCapacity::exactly(Money::of('50.00', 'USD')),
+            ))
+            ->thenFailsWith(DomainException::class, 'A waiver must be in GBP');
+    }
+
+    #[Test]
+    public function aWaiverOfNothingIsRefusedWhateverIsRecordedAlready(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('0.00'),
+                self::whole(self::gbp('0.00')),
+            ))
+            ->thenFailsWith(DomainException::class, 'A waiver must be more than zero.');
+    }
+
+    #[Test]
+    public function theSameWaiverAgainRecordsNothing(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'), self::recorded('200.00', source: self::waiver()))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('200.00'),
+                self::whole(self::gbp('200.00')),
+            ))
+            ->thenNothingHappened()
+            ->andState(static fn(Allocation $allocation) => self::assertRemaining($allocation, self::gbp('0.00')));
+    }
+
+    #[Test]
+    public function theSameWaiverAgainRecordsNothingEvenWhenOnlyPartOfTheOrderWasOwed(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'), self::recorded('150.00', source: self::waiver()))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('150.00'),
+                self::whole(self::gbp('150.00')),
+            ))
+            ->thenNothingHappened();
+    }
+
+    #[Test]
+    public function aWaiverAgainForADifferentAmountIsCheckedAgainstWhatIsStillOwed(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'), self::recorded('150.00', source: self::waiver()))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('60.00'),
+                self::whole(self::gbp('60.00')),
+            ))
+            ->thenFailsWith(DomainException::class, 'only GBP 50.00 is owed');
+    }
+
+    #[Test]
+    public function aDifferentWaiverForTheSameAmountIsNotAReplay(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('600.00'), self::recorded('100.00', source: self::waiver()))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver('WVR-2'),
+                self::gbp('100.00'),
+                self::whole(self::gbp('100.00')),
+            ))
+            ->then(self::recorded('100.00', source: self::waiver('WVR-2')));
+    }
+
+    #[Test]
+    public function aWaiverOnAClosedAllocationIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'), new AllocationClosed())
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('200.00'),
+                self::whole(self::gbp('200.00')),
+            ))
+            ->thenFailsWith(DomainException::class, 'only GBP 0.00 is owed');
+    }
+
+    #[Test]
+    public function aWaiverOnAnOrderWithALineBreakdownIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::openedWithBreakdown())
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('10.00'),
+                self::whole(self::gbp('10.00')),
+            ))
+            ->thenFailsWith(DomainException::class, 'allocate across its lines');
+    }
+
+    #[Test]
+    public function aWaiverIsBoundedByItsOwnCapacityLikeAnyOtherSource(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('200.00'),
+                self::capacity('100.00', '0.00'),
+            ))
+            ->thenFailsWith(DomainException::class, 'only 100.00 GBP of it is unallocated');
+    }
+
+    #[Test]
+    public function aNonWaiverSourceStillSpillsWhatTheOrderCannotTake(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::source('pay-2'),
+                self::gbp('250.00'),
+                self::whole(self::gbp('250.00')),
+            ))
+            ->then(
+                self::recorded('200.00', source: self::source('pay-2')),
+                self::overpaid('50.00', self::source('pay-2')),
+            );
+    }
+
+    #[Test]
+    public function onlyAWaiverIsTreatedAsAReplayWhenItAllocatesTheSameAmountAgain(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('100.00'))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::source(),
+                self::gbp('100.00'),
+                self::capacity('200.00', '100.00'),
+            ))
+            ->then(self::recorded('100.00'));
+    }
 }

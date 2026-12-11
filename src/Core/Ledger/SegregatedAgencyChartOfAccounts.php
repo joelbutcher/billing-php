@@ -113,6 +113,11 @@ final readonly class SegregatedAgencyChartOfAccounts implements SegregatedAgency
         return $this->accounts->badDebt();
     }
 
+    public function waivers(): AccountReference
+    {
+        return $this->accounts->waivers();
+    }
+
     public function goodwillCredits(): AccountReference
     {
         return $this->accounts->goodwillCredits();

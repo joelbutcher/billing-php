@@ -13,6 +13,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use Psl\Dict;
 use Psl\Vec;
+use Superscript\Monads\Option\None;
 use Superscript\Monads\Option\Option;
 
 use function Superscript\Monads\Option\None;
@@ -32,23 +33,6 @@ use function Superscript\Monads\Option\Some;
 final readonly class LenderAdvanceState
 {
     /**
-     * For an early ending, the part of what the lender took back that undid the sale; the rest
-     * is owed again. Added after states were first stored, so a state stored before it decodes
-     * with this as `None`, as for every return that is not an early ending.
-     *
-     * @var Option<Money>
-     */
-    public Option $undone;
-
-    /**
-     * For an early ending, why the agreement ended. `None` for anything else, and for a state
-     * stored before early endings existed.
-     *
-     * @var Option<EndingReason>
-     */
-    public Option $reason;
-
-    /**
      * @param Option<LenderAdvanceId> $advance `None` until the saga's fact has been handled
      * @param Option<TransactionId> $fact the ledger transaction of that fact: the advance, or the return
      * @param array<non-empty-string, PendingMovement> $awaiting allocation id => movement, outstanding
@@ -61,10 +45,11 @@ final readonly class LenderAdvanceState
      *                                            commands must carry back; `None` when it demands none
      * @param Option<AdvanceReturnKind> $kind for a return, whether the lender clawed the money back
      *                                        or the sale was undone; `None` for an advance
-     * @param Option<Money>|null $undone for an early ending, the part of {@see $claimed} that undid
-     *                                   the sale; `None` for anything else
-     * @param Option<EndingReason>|null $reason for an early ending, why the agreement ended;
-     *                                          `None` for anything else
+     * @param Option<Money> $undone for an early ending, the part of {@see $claimed} that undid the
+     *                              sale; the rest is owed again. `None` for anything else. State
+     *                              saved without it rebuilds as `None`
+     * @param Option<EndingReason> $reason for an early ending, why the agreement ended. `None` for
+     *                                     anything else. State saved without it rebuilds as `None`
      */
     public function __construct(
         public Option $advance,
@@ -76,16 +61,13 @@ final readonly class LenderAdvanceState
         public Option $movedAt,
         public Option $causation,
         public Option $kind,
-        ?Option $undone = null,
-        ?Option $reason = null,
-    ) {
-        $this->undone = $undone ?? None();
-        $this->reason = $reason ?? None();
-    }
+        public Option $undone = new None(),
+        public Option $reason = new None(),
+    ) {}
 
     public static function fresh(): self
     {
-        return new self(None(), None(), [], [], None(), None(), None(), None(), None(), None(), None());
+        return new self(None(), None(), [], [], None(), None(), None(), None(), None());
     }
 
     /**

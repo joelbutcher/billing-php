@@ -60,7 +60,10 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
      * Every fact recorded so far, by the id of its reference, so a lender fact received twice
      * is recorded once and a reused reference is refused.
      *
-     * @var array<string, array{kind: non-empty-string, amount: Money}>
+     * An early ending's entry also keeps its undone part, so the same reference with another
+     * split is refused rather than taken for a repeat.
+     *
+     * @var array<string, array{kind: non-empty-string, amount: Money, undone?: Money}>
      */
     private array $references = [];
 
@@ -203,8 +206,10 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
         Instant $endedAt,
     ): void {
         LenderAdvancePolicy::assertNamesTheLender($this->lender, $ending, "lender's early ending");
+        LenderAdvancePolicy::assertDistinctTransactions($refundTransaction, $clawbackTransaction);
 
-        if (LenderAdvancePolicy::isRepeat($this->references, $ending, 'early_ending', $taken)) {
+        // This also refuses an undone part in another currency, so the subtraction below is safe.
+        if (LenderAdvancePolicy::isRepeatedEnding($this->references, $ending, $taken, $undone)) {
             return;
         }
 
@@ -330,7 +335,11 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
     protected function applyLenderAdvanceEndedEarly(LenderAdvanceEndedEarly $event): void
     {
         $this->returned = $this->returned->plus($event->taken);
-        $this->remember($event->endingRef, 'early_ending', $event->taken);
+        $this->references[$event->endingRef->id] = [
+            'kind' => 'early_ending',
+            'amount' => $event->taken,
+            'undone' => $event->undone,
+        ];
 
         if ($event->undone->isPositive()) {
             $this->transactions[] = LenderAdvanceTransactionFactory::forRefundToLender(

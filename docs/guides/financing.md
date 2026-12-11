@@ -261,7 +261,9 @@ on it.
 refuses parts that do not add up when you make it. `endEarly()` takes only `taken` and `undone`, so the
 parts cannot disagree inside the advance, and it caps `taken` as a whole at what is left of the
 advance. It takes two transaction ids; the refund one identifies the ending to the return saga even
-when nothing is undone.
+when nothing is undone. Both transactions of an ending carry the same `ExternalRef`, the ending's
+reference, so don't key your ledger's idempotency on the external reference alone: key it on the
+transaction id.
 
 A resume never prompts the customer. Whether they need another way to pay after a decline is your
 decision, so raise it yourself if you want one.

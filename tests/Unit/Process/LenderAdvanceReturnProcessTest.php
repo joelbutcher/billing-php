@@ -405,6 +405,7 @@ final class LenderAdvanceReturnProcessTest extends TestCase
 
         yield 'clawback' => [$returns['advance_clawback'][0], AdvanceReturnKind::Clawback];
         yield 'refund to the lender' => [$returns['refund to the lender'][0], AdvanceReturnKind::RefundToLender];
+        yield 'early ending' => [$returns['early ending'][0], AdvanceReturnKind::EarlyEnding];
     }
 
     #[Test]
@@ -419,10 +420,16 @@ final class LenderAdvanceReturnProcessTest extends TestCase
 
         self::acknowledge($process, 'order-1', '120.00');
 
-        $announced = self::announced($process);
+        // An early ending is announced by a notification of its own, which is its kind.
+        $kinds = [
+            ...Vec\map(self::announced($process), static fn(LenderAdvanceReturned $n): AdvanceReturnKind => $n->kind),
+            ...Vec\map(
+                self::endingsAnnounced($process),
+                static fn(LenderAdvanceEndingReturned $n): AdvanceReturnKind => AdvanceReturnKind::EarlyEnding,
+            ),
+        ];
 
-        self::assertCount(1, $announced);
-        self::assertSame($kind, $announced[0]->kind);
+        self::assertSame([$kind], $kinds);
     }
 
     #[Test]
@@ -761,16 +768,42 @@ final class LenderAdvanceReturnProcessTest extends TestCase
     }
 
     #[Test]
-    public function aRedeliveredReturnDoesNotReverseTwice(): void
+    #[DataProvider('everyKindOfReturn')]
+    public function aRedeliveredReturnDoesNotReverseTwice(AdvanceReturn $return): void
     {
         $process = new LenderAdvanceReturnProcess();
-        self::returned($process, self::allocated(['order-1'], self::target('order-1', '120.00')));
+        self::returned($process, self::allocated(['order-1'], self::target('order-1', '120.00')), $return);
         $before = $process->state();
 
-        self::returned($process, self::allocated(['order-1'], self::target('order-1', '120.00')));
+        self::returned($process, self::allocated(['order-1'], self::target('order-1', '120.00')), $return);
 
         self::assertTrue($process->reaction()->isEmpty());
         self::assertSame($before, $process->state());
+    }
+
+    #[Test]
+    public function aRedeliveredEarlyEndingPlansNothingTwiceAndIsAnnouncedOnce(): void
+    {
+        $process = new LenderAdvanceReturnProcess();
+        $ending = self::endedEarly('500.00', '300.00');
+        self::returned($process, self::allocated(['order-1'], self::target('order-1', '900.00')), $ending);
+        self::returned($process, self::allocated(['order-1'], self::target('order-1', '900.00')), $ending);
+
+        self::assertTrue($process->reaction()->isEmpty());
+        self::assertCount(1, $process->state()->planned);
+
+        self::acknowledge($process, 'order-1', '500.00');
+
+        $announced = self::endingsAnnounced($process);
+        self::assertCount(1, $announced);
+        self::assertTrue($announced[0]->undone->isEqualTo(Money::of('300.00', 'GBP')));
+
+        self::returned($process, self::allocated(['order-1'], self::target('order-1', '400.00')), $ending);
+        self::assertTrue($process->reaction()->isEmpty());
+
+        self::acknowledge($process, 'order-1', '500.00');
+        self::assertSame([], self::endingsAnnounced($process));
+        self::assertSame([], self::announced($process));
     }
 
     #[Test]

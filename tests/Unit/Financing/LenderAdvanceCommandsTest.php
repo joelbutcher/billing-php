@@ -143,6 +143,28 @@ final class LenderAdvanceCommandsTest extends TestCase
     }
 
     #[Test]
+    public function anEarlyEndingNamingOneTransactionForBothPartsIsRefusedWhenItIsMade(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage(
+            'An early ending needs two different transaction ids; txn-end was given for both.',
+        );
+
+        new EndLenderAdvanceEarly(
+            LenderAdvanceId::fromString('advance-1'),
+            TransactionId::fromString('txn-end'),
+            TransactionId::fromString('txn-end'),
+            Money::of('500.00', 'GBP'),
+            Money::of('300.00', 'GBP'),
+            Money::of('200.00', 'GBP'),
+            [],
+            self::ref('early_ending'),
+            EndingReason::cancelled(),
+            Instant::of(3_000),
+        );
+    }
+
+    #[Test]
     public function anEarlyEndingWhosePartsDoNotAddUpIsRefusedWhenItIsMade(): void
     {
         $this->expectException(DomainException::class);

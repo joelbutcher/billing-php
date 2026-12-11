@@ -6,6 +6,7 @@ namespace JoelButcher\Billing\Tests\Unit\Financing;
 
 use Brick\Money\Money;
 use DomainException;
+use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
@@ -407,6 +408,108 @@ final class LenderAdvancePolicyTest extends TestCase
         $this->expectExceptionMessage('An early ending that undoes none of the sale has no tax to relieve.');
 
         LenderAdvancePolicy::assertTaxOnlyOnWhatIsUndone(self::gbp('0.00'), [new TaxTotal('VAT', self::gbp('50.00'))]);
+    }
+
+    #[Test]
+    public function anEarlyEndingNeedsTwoDifferentTransactionIds(): void
+    {
+        LenderAdvancePolicy::assertDistinctTransactions(
+            TransactionId::fromString('txn-end-rtl'),
+            TransactionId::fromString('txn-end-clw'),
+        );
+
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage(
+            'An early ending needs two different transaction ids; txn-end was given for both.',
+        );
+
+        LenderAdvancePolicy::assertDistinctTransactions(
+            TransactionId::fromString('txn-end'),
+            TransactionId::fromString('txn-end'),
+        );
+    }
+
+    /**
+     * @return array<string, array{kind: non-empty-string, amount: Money, undone?: Money}>
+     */
+    private static function recordedEnding(): array
+    {
+        return ['END-1' => [
+            'kind' => 'early_ending',
+            'amount' => self::gbp('500.00'),
+            'undone' => self::gbp('300.00'),
+        ]];
+    }
+
+    private static function end(): ExternalRef
+    {
+        return new ExternalRef(self::lender(), 'early_ending', 'END-1');
+    }
+
+    #[Test]
+    public function theSameEndingAgainIsARepeat(): void
+    {
+        self::assertTrue(LenderAdvancePolicy::isRepeatedEnding(
+            self::recordedEnding(),
+            self::end(),
+            self::gbp('500.00'),
+            self::gbp('300.00'),
+        ));
+        self::assertFalse(LenderAdvancePolicy::isRepeatedEnding(
+            [],
+            self::end(),
+            self::gbp('500.00'),
+            self::gbp('300.00'),
+        ));
+    }
+
+    #[Test]
+    public function anEndingReferenceReusedForAnotherSplitIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('END-1 was already recorded as GBP 500.00 with GBP 300.00 undone.');
+
+        LenderAdvancePolicy::isRepeatedEnding(
+            self::recordedEnding(),
+            self::end(),
+            self::gbp('500.00'),
+            self::gbp('100.00'),
+        );
+    }
+
+    #[Test]
+    public function anEndingReferenceReusedForAnotherFigureIsRefusedAsAnotherFigure(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('END-1 was already recorded as GBP 500.00.');
+
+        LenderAdvancePolicy::isRepeatedEnding(
+            self::recordedEnding(),
+            self::end(),
+            self::gbp('450.00'),
+            self::gbp('300.00'),
+        );
+    }
+
+    #[Test]
+    public function anEndingWhoseUndonePartIsInAnotherCurrencyIsRefusedWhetherNewOrRepeated(): void
+    {
+        foreach ([[], self::recordedEnding()] as $recorded) {
+            try {
+                LenderAdvancePolicy::isRepeatedEnding(
+                    $recorded,
+                    self::end(),
+                    self::gbp('500.00'),
+                    Money::of('300.00', 'EUR'),
+                );
+                self::fail('An undone part in another currency was accepted.');
+            } catch (DomainException $refusal) {
+                self::assertSame(
+                    "Both parts of an early ending must be in the lender's currency.",
+                    $refusal->getMessage(),
+                );
+            }
+        }
     }
 
     // --- A fact recorded twice --------------------------------------------------

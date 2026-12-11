@@ -113,7 +113,10 @@ it is required, and a store backfills it from the event that started the return
 is `refund_to_lender`; an advance's own state holds none). See
 [Serializing state](integration.md#serializing-state). `LenderAdvanceState::$undone` and `$reason` have
 defaults: state saved before them rebuilds with both as `None`, which is right for every return that
-is not an early ending.
+is not an early ending. Your state mapper must persist both. A mapper that drops them restores an
+in-flight early ending with `undone` as `None`, and announcing that ending then fails. Native
+`unserialize()` of a state saved before the fields existed does not run the constructor, so it leaves
+them uninitialised rather than `None`: map the state instead, or backfill both as `None`.
 
 `OrderSettlementState::$shortfall` is a field with a default: state saved before it existed rebuilds as
 `None`. It holds a `ShortfallClaim`, whose fields (`balance`, `amount`, `recorded`, `settled`,

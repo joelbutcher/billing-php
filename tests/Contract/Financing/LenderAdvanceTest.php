@@ -785,4 +785,73 @@ final class LenderAdvanceTest extends TestCase
             ->when(self::endEarly('500.00', '300.00', [new TaxTotal('VAT', self::gbp('300.01'))]))
             ->thenFailsWith(InvalidArgumentException::class, 'cannot exceed its amount');
     }
+
+    #[Test]
+    public function anEarlyEndingNamingOneTransactionForBothPartsIsRefused(): void
+    {
+        // Two transactions under one id: the ledger keeps the first and the second part never posts.
+        self::scenario()
+            ->given(self::funded())
+            ->when(static fn(LenderAdvance $advance) => $advance->endEarly(
+                TransactionId::fromString('txn-end'),
+                TransactionId::fromString('txn-end'),
+                self::gbp('500.00'),
+                self::gbp('300.00'),
+                [],
+                self::ref('early_ending', id: 'END-1'),
+                EndingReason::cancelled(),
+                Instant::of(5_000),
+            ))
+            ->thenFailsWith(DomainException::class, 'An early ending needs two different transaction ids');
+    }
+
+    #[Test]
+    public function anEarlyEndingReferenceReusedForAnotherSplitIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded(), self::endedEarly('500.00', '300.00'))
+            ->when(self::endEarly('500.00', '100.00'))
+            ->thenFailsWith(DomainException::class, 'END-1 was already recorded as GBP 500.00 with GBP 300.00 undone');
+    }
+
+    #[Test]
+    public function anEarlyEndingReferenceReusedForAnotherFigureIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded(), self::endedEarly('500.00', '300.00'))
+            ->when(self::endEarly('450.00', '300.00'))
+            ->thenFailsWith(DomainException::class, 'END-1 was already recorded as GBP 500.00.');
+    }
+
+    #[Test]
+    public function anEarlyEndingUndoingAPartInAnotherCurrencyIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(self::endEarlyUndoingEuros())
+            ->thenFailsWith(DomainException::class, "Both parts of an early ending must be in the lender's currency.");
+    }
+
+    #[Test]
+    public function anEarlyEndingRepeatedWithItsUndonePartInAnotherCurrencyIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded(), self::endedEarly('500.00', '300.00'))
+            ->when(self::endEarlyUndoingEuros())
+            ->thenFailsWith(DomainException::class, "Both parts of an early ending must be in the lender's currency.");
+    }
+
+    private static function endEarlyUndoingEuros(): \Closure
+    {
+        return static fn(LenderAdvance $advance) => $advance->endEarly(
+            TransactionId::fromString('txn-end-rtl'),
+            TransactionId::fromString('txn-end-clw'),
+            self::gbp('500.00'),
+            Money::of('300.00', 'EUR'),
+            [],
+            self::ref('early_ending', id: 'END-1'),
+            EndingReason::cancelled(),
+            Instant::of(5_000),
+        );
+    }
 }

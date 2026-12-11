@@ -32,7 +32,8 @@ final readonly class EndLenderAdvanceEarly
     /**
      * @param list<TaxTotal> $undoneTaxes the tax inside `$undone`, one entry per code
      *
-     * @throws \DomainException when the parts do not add up to `$taken`, or one is negative
+     * @throws \DomainException when the parts do not add up to `$taken`, one is negative, or both
+     *                          transaction ids are the same
      */
     public function __construct(
         public LenderAdvanceId $advanceId,
@@ -46,6 +47,7 @@ final readonly class EndLenderAdvanceEarly
         public EndingReason $reason,
         public Instant $endedAt,
     ) {
+        LenderAdvancePolicy::assertDistinctTransactions($refundTransactionId, $clawbackTransactionId);
         LenderAdvancePolicy::assertEarlyEnding($taken, $undone, $owedAgain);
     }
 }

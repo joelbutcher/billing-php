@@ -6,6 +6,7 @@ namespace JoelButcher\Billing\Core\Financing;
 
 use Brick\Money\Money;
 use DomainException;
+use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
@@ -13,6 +14,7 @@ use JoelButcher\Billing\Contracts\Shared\Provider;
 use Psl\Collection\VectorInterface;
 use Psl\Iter;
 use Psl\Str;
+use Psl\Type;
 
 /**
  * Checks every money fact recorded on a lender advance. Each method returns when the fact
@@ -74,7 +76,7 @@ final class LenderAdvancePolicy
      * reference already used for another kind of fact, or for another amount, is a different
      * fact claiming a used reference, so it is refused rather than guessed at.
      *
-     * @param array<string, array{kind: non-empty-string, amount: Money}> $recorded
+     * @param array<string, array{kind: non-empty-string, amount: Money, undone?: Money}> $recorded
      *     every fact recorded on the advance so far, keyed by the id of its reference
      * @param non-empty-string $kind one of `advance`, `commission`, `commission_clawback`,
      *     `clawback`, `refund_to_lender` or `early_ending`
@@ -101,6 +103,50 @@ final class LenderAdvancePolicy
         }
 
         return true;
+    }
+
+    /**
+     * {@see self::isRepeat()} for an early ending, which is the same fact only when its split is
+     * the same too: a reference already recorded for this figure with another undone part is a
+     * different ending claiming a used reference, so it is refused. The tax inside the undone part
+     * is not compared, as it is not for a refund to the lender.
+     *
+     * An undone part in another currency than the figure is refused first, before anything
+     * compares it or takes it from the figure: Brick would throw its own exception for either.
+     *
+     * @param array<string, array{kind: non-empty-string, amount: Money, undone?: Money}> $recorded
+     *     every fact recorded on the advance so far; an early ending's entry carries its undone part
+     */
+    public static function isRepeatedEnding(array $recorded, ExternalRef $ref, Money $taken, Money $undone): bool
+    {
+        if (!$undone->getCurrency()->is($taken->getCurrency())) {
+            throw new DomainException("Both parts of an early ending must be in the lender's currency.");
+        }
+
+        if (!self::isRepeat($recorded, $ref, 'early_ending', $taken)) {
+            return false;
+        }
+
+        $earlier = Type\instance_of(Money::class)->assert($recorded[$ref->id]['undone'] ?? null);
+
+        if (!$earlier->isEqualTo($undone)) {
+            throw new DomainException("{$ref->id} was already recorded as {$taken} with {$earlier} undone.");
+        }
+
+        return true;
+    }
+
+    /**
+     * An early ending's two parts are two ledger transactions. Under one id the ledger keeps only
+     * the first, so the second part would never post, though the ending had been recorded.
+     */
+    public static function assertDistinctTransactions(TransactionId $refund, TransactionId $clawback): void
+    {
+        if ($refund->equals($clawback)) {
+            throw new DomainException(
+                "An early ending needs two different transaction ids; {$refund->value} was given for both.",
+            );
+        }
     }
 
     public static function assertCommission(Provider $lender, Money $advance, Money $amount, ExternalRef $ref): void

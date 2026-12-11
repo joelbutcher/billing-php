@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Tests\Unit\Allocation;
 use Brick\Money\Money;
 use DomainException;
 use JoelButcher\Billing\Contracts\Allocation\AllocatedAmount;
+use JoelButcher\Billing\Contracts\Allocation\FundingSourceRef;
 use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
@@ -345,5 +346,121 @@ final class AllocationPolicyTest extends TestCase
 
         self::assertSame([], $match->applied);
         self::assertTrue($match->excess->isEqualTo(Money::of('50.00', 'GBP')));
+    }
+
+    #[Test]
+    public function aWaiverWithinWhatIsOwedIsAllowed(): void
+    {
+        AllocationPolicy::assertWaivable(Money::of('200.00', 'GBP'), Money::of('200.00', 'GBP'));
+        AllocationPolicy::assertWaivable(Money::of('200.00', 'GBP'), Money::of('0.01', 'GBP'));
+        $this->expectNotToPerformAssertions();
+    }
+
+    #[Test]
+    public function aWaiverLargerThanWhatIsOwedIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('only GBP 200.00 is owed');
+
+        AllocationPolicy::assertWaivable(Money::of('200.00', 'GBP'), Money::of('200.01', 'GBP'));
+    }
+
+    #[Test]
+    public function aWaiverInAnotherCurrencyIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('A waiver must be in GBP, the currency the order owes.');
+
+        AllocationPolicy::assertWaivable(Money::of('200.00', 'GBP'), Money::of('50.00', 'USD'));
+    }
+
+    #[Test]
+    public function aWaiverOfNothingIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('A waiver must be more than zero.');
+
+        AllocationPolicy::assertWaivable(Money::of('200.00', 'GBP'), Money::of('0.00', 'GBP'));
+    }
+
+    #[Test]
+    public function aWaiverNeverRecordedIsNew(): void
+    {
+        self::assertFalse(AllocationPolicy::isWaiverReplay(
+            FundingSourceRef::waiver('WVR-1'),
+            null,
+            Money::of('0.00', 'GBP'),
+            Money::of('150.00', 'GBP'),
+        ));
+    }
+
+    #[Test]
+    public function aWaiverRecordedForTheSameAmountIsAReplay(): void
+    {
+        self::assertTrue(AllocationPolicy::isWaiverReplay(
+            FundingSourceRef::waiver('WVR-1'),
+            Money::of('150.00', 'GBP'),
+            Money::of('150.00', 'GBP'),
+            Money::of('150.00', 'GBP'),
+        ));
+    }
+
+    #[Test]
+    public function aWaiverRecordedForAnotherAmountIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('waiver WVR-1 was already recorded for GBP 150.00');
+
+        AllocationPolicy::isWaiverReplay(
+            FundingSourceRef::waiver('WVR-1'),
+            Money::of('150.00', 'GBP'),
+            Money::of('150.00', 'GBP'),
+            Money::of('50.00', 'GBP'),
+        );
+    }
+
+    #[Test]
+    public function aWaiverRecordedAndSinceReversedIsRefusedEvenForTheSameAmount(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('waiver WVR-1 was already recorded for GBP 150.00');
+
+        AllocationPolicy::isWaiverReplay(
+            FundingSourceRef::waiver('WVR-1'),
+            Money::of('150.00', 'GBP'),
+            Money::of('0.00', 'GBP'),
+            Money::of('150.00', 'GBP'),
+        );
+    }
+
+    #[Test]
+    public function aWaiverRecordedInAnotherCurrencyIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('waiver WVR-1 was already recorded for GBP 150.00');
+
+        AllocationPolicy::isWaiverReplay(
+            FundingSourceRef::waiver('WVR-1'),
+            Money::of('150.00', 'GBP'),
+            Money::of('150.00', 'GBP'),
+            Money::of('150.00', 'USD'),
+        );
+    }
+
+    #[Test]
+    public function aWaiverCannotBeSplitAcrossLines(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('A waiver closes the order as a whole; allocate it without lines.');
+
+        AllocationPolicy::assertCanAllocateAcrossLines(FundingSourceRef::waiver('WVR-1'));
+    }
+
+    #[Test]
+    public function anyOtherSourceMayBeSplitAcrossLines(): void
+    {
+        AllocationPolicy::assertCanAllocateAcrossLines(FundingSourceRef::capturedPayment('pay-1'));
+        AllocationPolicy::assertCanAllocateAcrossLines(FundingSourceRef::lenderAdvance('adv-1'));
+        $this->expectNotToPerformAssertions();
     }
 }

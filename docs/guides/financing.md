@@ -161,8 +161,13 @@ interface CreditAgreementWorkflow
     /** Inside your cooling-off window, or a cancellation you treat as undoing the sale. */
     public function onWithdrawal(LenderEvent $event): ?AddressedCommand;    // RefundAdvanceToLender
 
-    /** Your recourse terms decide whether the lender may pass the loss back. */
-    public function onDefault(LenderEvent $event, Recourse $terms): ?AddressedCommand; // RecordAdvanceClawback
+    /**
+     * Your recourse terms decide whether the lender may pass the loss back. A default is an early
+     * ending with `EndingReason::defaulted()`: the lender takes back its figure, the
+     * undone part is refunded, and the rest is owed again. Whether to waive that rest is your
+     * decision, made after the ending is reported (see below).
+     */
+    public function onDefault(LenderEvent $event, Recourse $terms): ?AddressedCommand; // EndLenderAdvanceEarly
 
     public function onEarlySettlement(LenderEvent $event): ?AddressedCommand; // RecordCommissionClawback
 }
@@ -233,7 +238,7 @@ One row per lender event. "Allocation effect" is what happens to the orders the 
 | Withdrawal after funding, inside cooling-off | The sale is undone | `refundToLender()` (`RefundAdvanceToLender`), with the tax inside | `refund_to_lender` | `LenderAdvanceReturnProcess` reverses that much of the advance's allocation |
 | Cancellation that undoes the sale | The sale is undone | `refundToLender()` (`RefundAdvanceToLender`) | `refund_to_lender` | Reversed, as above |
 | Cancellation where part of the advance goes back and the sale stands | Record the lender's figure | `recordClawback()` (`RecordAdvanceClawback`) | `advance_clawback` | Reversed, as above |
-| Default, with recourse | The lender passes the loss back | `recordClawback()` (`RecordAdvanceClawback`) | `advance_clawback` | Reversed, as above |
+| Default, with recourse | The lender takes back its figure | `endEarly()` (`EndLenderAdvanceEarly`) with `EndingReason::defaulted()` | `refund_to_lender` for the undone part and `advance_clawback` for the part owed again | Reversed for the lender's whole figure |
 | Default, without recourse | The lender absorbs it | none | none | None; the order stays paid |
 | Arrears | The lender's to collect | none | none | None |
 | Early settlement | The lender takes commission back | `recordCommissionClawback()` (`RecordCommissionClawback`) | `commission_clawback` | None; the order stays paid |
@@ -256,6 +261,23 @@ once. Add its `undone` to the orders' refunded totals, as for a refund to the le
 `owedAgain` as after a clawback. Its `reason` is the `EndingReason` you gave `endEarly()`:
 `cancelled`, `settled_early`, `defaulted`, or a lower_snake_case reason of your own. The core never acts
 on it.
+
+A default is an early ending with `EndingReason::defaulted()`. The lender takes back its figure. Part of
+the sale is undone, and that part is refunded as `refund_to_lender`. The rest is owed again, as
+`advance_clawback`. A plain `RefundAdvanceToLender` is the case where the figures match and nothing is
+owed again.
+
+The core does not mark the order refunded for the undone part. You do that, with `MarkPartiallyRefunded`
+(or `MarkRefunded`), when you act on the `LenderAdvanceEndingReturned` notification.
+
+What is owed again is yours to collect or to waive. The core never waives it. If you choose to, record a
+`ShortfallWaiver` as described in [Waiving what an order owes](allocation.md#waiving-what-an-order-owes),
+under a reference of your own. Allocation keeps showing the refunded part as remaining, because an
+obligation never shrinks when a sale is undone. So what is owed is the allocation's remaining less the
+order's refunded total, the running total you keep with the ending's `undone` added to it, and waiving
+what is owed again leaves the refunded part as the remaining. Bound a waiver by what is actually owed,
+the ending's `owedAgain` or the allocation's remaining less the refunded total: Allocation caps a waiver
+only at its `remaining()`, which still includes the refunded part.
 
 `EndLenderAdvanceEarly` carries all three of the lender's figures (`taken`, `undone`, `owedAgain`) and
 refuses parts that do not add up when you make it. `endEarly()` takes only `taken` and `undone`, so the
@@ -291,6 +313,9 @@ allocation for it.
 
 A commission clawback is none of these. It gives back commission, not the advance, and moves no
 allocation.
+
+When a return leaves the customer owing a remainder that the business chooses not to collect, record that
+as a waiver rather than a write-off. See [Waiving what an order owes](allocation.md#waiving-what-an-order-owes).
 
 ## Deposits, several orders and overpayment
 

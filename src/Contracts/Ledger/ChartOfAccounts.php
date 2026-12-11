@@ -89,6 +89,13 @@ interface ChartOfAccounts
     public function badDebt(): AccountReference;
 
     /**
+     * Receivables the business chose not to collect. An expense, like
+     * {@see badDebt()}, but a decision rather than a failure to collect, so it keeps its own account and a
+     * bad-debt ratio stays a measure of collection.
+     */
+    public function waivers(): AccountReference;
+
+    /**
      * Credit granted at the business's own cost, e.g. a service-recovery
      * gesture. An expense, not a contra to income: no sale was overstated, the
      * business simply spent something to keep a customer.

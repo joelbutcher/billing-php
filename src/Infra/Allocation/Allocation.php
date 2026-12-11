@@ -10,6 +10,7 @@ use JoelButcher\Billing\Contracts\Allocation\AllocatedAmount;
 use JoelButcher\Billing\Contracts\Allocation\AllocationAggregateRoot;
 use JoelButcher\Billing\Contracts\Allocation\AllocationId;
 use JoelButcher\Billing\Contracts\Allocation\FundingCapacity;
+use JoelButcher\Billing\Contracts\Allocation\FundingSourceKind;
 use JoelButcher\Billing\Contracts\Allocation\FundingSourceRef;
 use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
@@ -77,6 +78,9 @@ final class Allocation implements AllocationAggregateRoot
     /** @var array<string, array<string, Money>> funding source key => (obligation key => net allocated) */
     private array $bySource;
 
+    /** @var array<string, Money> waiver source key => the amount it was recorded for, kept even once reversed */
+    private array $waived;
+
     public static function open(
         AllocationId $allocationId,
         OrderId $order,
@@ -100,10 +104,26 @@ final class Allocation implements AllocationAggregateRoot
     public function allocate(FundingSourceRef $source, Money $offered, FundingCapacity $capacity): void
     {
         AllocationPolicy::assertCanAllocateAtOrderLevel($this->lineCaps);
-        $match = AllocationMatching::match(
-            $offered,
-            $this->closed ? Money::zero($this->obligationTotal->getCurrency()) : $this->remaining(),
-        );
+
+        if ($source->kind === FundingSourceKind::Waiver) {
+            // A waiver is a decision, not money arriving, so its reference is one fact for good:
+            // the same decision redelivered is recorded once, and the reference is never reused,
+            // not for another amount and not after a reversal. One that outruns the order is
+            // refused rather than spilled. What it has already closed is no longer owed, so the
+            // replay check comes first.
+            if (AllocationPolicy::isWaiverReplay(
+                $source,
+                $this->waived[$source->key()] ?? null,
+                $this->netAllocatedBy($source, ObligationRef::forOrder($this->order)),
+                $offered,
+            )) {
+                return;
+            }
+
+            AllocationPolicy::assertWaivable($this->owed(), $offered);
+        }
+
+        $match = AllocationMatching::match($offered, $this->owed());
         AllocationGuards::assertWithinFundingCapacity($source, $offered, $capacity);
 
         $this->recordMatch($source, $match, ObligationRef::forOrder($this->order));
@@ -115,6 +135,7 @@ final class Allocation implements AllocationAggregateRoot
         FundingCapacity $capacity,
         AllocatedAmount ...$lines,
     ): void {
+        AllocationPolicy::assertCanAllocateAcrossLines($source);
         $match = AllocationPolicy::assertLineSplitAllowed(
             $this->order,
             $this->obligationTotal,
@@ -187,6 +208,14 @@ final class Allocation implements AllocationAggregateRoot
         return $this->overpaymentExcess;
     }
 
+    /**
+     * What the order can still take: nothing once it is closed, whatever its total says.
+     */
+    private function owed(): Money
+    {
+        return $this->closed ? Money::zero($this->obligationTotal->getCurrency()) : $this->remaining();
+    }
+
     private function allocatedToKey(string $key): Money
     {
         return $this->lineAllocated[$key] ?? Money::zero($this->obligationTotal->getCurrency());
@@ -219,6 +248,7 @@ final class Allocation implements AllocationAggregateRoot
         $this->lineCaps = [];
         $this->lineAllocated = [];
         $this->bySource = [];
+        $this->waived = [];
         $this->closed = false;
 
         foreach ($event->lineCaps as $cap) {
@@ -228,6 +258,10 @@ final class Allocation implements AllocationAggregateRoot
 
     protected function applyAllocationRecorded(AllocationRecorded $event): void
     {
+        if ($event->source->kind === FundingSourceKind::Waiver) {
+            $this->waived[$event->source->key()] ??= $event->amount;
+        }
+
         $this->totalAllocated = $this->totalAllocated->plus($event->amount);
 
         $key = $event->obligation->key();

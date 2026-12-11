@@ -8,7 +8,7 @@ use InvalidArgumentException;
 
 /**
  * An opaque reference to the funding being allocated: a captured payment, a
- * customer-balance application, or a lender advance.
+ * customer-balance application, a lender advance, or a waiver.
  *
  * Allocation compares sources only by their {@see FundingSourceKind} and
  * reference, and never interprets the reference beyond equality, so it needs no
@@ -39,6 +39,16 @@ final readonly class FundingSourceRef
     public static function lenderAdvance(string $reference): self
     {
         return new self(FundingSourceKind::LenderAdvance, $reference);
+    }
+
+    /**
+     * The business choosing not to collect what an order still owes. Not money that
+     * arrived: allocate it with `FundingCapacity::exactly($amount)`, and use the
+     * reference you gave the waiver's `shortfall_waiver` transaction.
+     */
+    public static function waiver(string $reference): self
+    {
+        return new self(FundingSourceKind::Waiver, $reference);
     }
 
     public function equals(self $other): bool

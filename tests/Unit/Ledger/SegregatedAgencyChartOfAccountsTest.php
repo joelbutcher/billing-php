@@ -124,6 +124,7 @@ final class SegregatedAgencyChartOfAccountsTest extends TestCase
         yield 'tax liability' => [static fn(AgencyChart $c) => $c->taxLiability('VAT_STD')];
         yield 'bad debt' => [static fn(AgencyChart $c) => $c->badDebt()];
         yield 'goodwill' => [static fn(AgencyChart $c) => $c->goodwillCredits()];
+        yield 'waivers' => [static fn(AgencyChart $c) => $c->waivers()];
         yield 'credit notes' => [static fn(AgencyChart $c) => $c->creditNotes()];
         yield 'refunds' => [static fn(AgencyChart $c) => $c->refunds()];
         yield 'chargebacks' => [static fn(AgencyChart $c) => $c->chargebacks()];

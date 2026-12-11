@@ -35,6 +35,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToBalance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToLender;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\ShortfallWaiver;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferFromOperating;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferToOperating;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\WriteOff;
@@ -101,6 +102,7 @@ final class TransactionTypeWireNamesTest extends TestCase
         yield 'refund_to_lender' => ['refund_to_lender', new RefundToLender()];
         yield 'commission_clawback' => ['commission_clawback', new CommissionClawback()];
         yield 'price_reduction' => ['price_reduction', new PriceReduction()];
+        yield 'shortfall_waiver' => ['shortfall_waiver', new ShortfallWaiver()];
     }
 
     #[Test]

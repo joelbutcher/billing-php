@@ -52,6 +52,17 @@ final class FundingSourceRefTest extends TestCase
     }
 
     #[Test]
+    public function waiverBuildsAWaiverSource(): void
+    {
+        $ref = FundingSourceRef::waiver('WVR-1');
+
+        self::assertSame(FundingSourceKind::Waiver, $ref->kind);
+        self::assertSame('waiver', $ref->kind->value);
+        self::assertSame('WVR-1', $ref->reference);
+        self::assertSame('waiver:WVR-1', $ref->key());
+    }
+
+    #[Test]
     public function lenderAdvanceBuildsALenderAdvanceSource(): void
     {
         $ref = FundingSourceRef::lenderAdvance('adv-7');

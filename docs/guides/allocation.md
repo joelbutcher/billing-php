@@ -61,6 +61,9 @@ aggregates.
 | `FundingSourceRef::capturedPayment($ref)` | `captured_payment` | the `PaymentId` of the captured payment |
 | `FundingSourceRef::balanceApplication($ref)` | `balance_application` | the `CustomerBalanceId` the credit was drawn from |
 | `FundingSourceRef::lenderAdvance($ref)` | `lender_advance` | the `LenderAdvanceId` of the advance |
+| `FundingSourceRef::waiver($ref)` | `waiver` | your reference for the waiver, the same one its `shortfall_waiver` transaction carries |
+
+A waiver is not money arriving. See [Waiving what an order owes](#waiving-what-an-order-owes).
 
 `$source->key()` gives a stable string such as `captured_payment:pay-1`. You will see that key again when
 your fact resolver answers "what did this source allocate to these orders?".
@@ -231,6 +234,49 @@ deposit can never touch what the customer's store credit or a lender's advance p
 
 For a line-level allocation, pass `ObligationRef::forLine(...)`; the line's allocated total falls too.
 
+## Waiving what an order owes
+
+A waiver records the business choosing not to collect what an order still owes. It is a decision, so it
+is not a bad debt: a `write_off` books what you tried and failed to collect as `bad_debt`, and a
+`shortfall_waiver` books what you chose to give up as `waivers`. When to waive is yours to decide; the
+core never waives for you.
+
+Two things record it, and you do both under one reference:
+
+```php
+$source = FundingSourceRef::waiver('WVR-1');
+$amount = Money::of('200.00', 'GBP');
+
+// 1. Close what the order owes, so it reads as paid.
+$allocation->allocate($source, $amount, FundingCapacity::exactly($amount));
+
+// 2. Book the decision: Dr waivers / Cr accounts_receivable.
+$transaction = ShortfallWaiverTransactionFactory::forWaiver(
+    $transactionId, $orderId, $amount, 'WVR-1', $waivedAt,
+);
+```
+
+`$orderId` is accepted so the call reads against an order. It is not recorded, so `WVR-1` is the only link
+between the transaction and the order.
+
+On a £900.00 order with £700.00 allocated, waiving £200.00 leaves `remaining()` at £0.00.
+
+A waiver is held to what the order owes, where money that arrives is capped and the excess kept as an
+overpayment:
+
+- More than the order owes is refused with `only GBP 200.00 is owed`, not spilled. The same goes for a
+  closed allocation, which owes nothing.
+- A waiver in another currency, or of nothing, is refused.
+- A waiver reference is one fact, for good. The same waiver again, under the same reference and for the
+  same amount, records nothing, so a redelivered decision is not counted twice. The same reference for
+  any other amount, or again after its allocation was reversed, is refused with
+  `waiver WVR-1 was already recorded for GBP 200.00`: use a new reference for a new decision.
+- Like other sources it is bounded by its `FundingCapacity`.
+- It closes the order as a whole, so `allocateAcrossLines()` refuses it, and an order with a line
+  breakdown cannot be waived through `allocate()` either.
+
+A waiver does not relieve tax. Its tax stays owed, as for a write-off.
+
 ## Closing an allocation
 
 When the order ends, cancelled or expired, `close()` records `billing.allocation.closed`. A closed
@@ -342,4 +388,5 @@ Every refusal is a `DomainException` thrown before anything is recorded.
 | A line split that does not add up to the amount offered | Every penny offered must be placed somewhere. |
 | An offer bigger than its `FundingCapacity` has left, or in another currency | One source cannot fund more than it brought in, across every obligation. |
 | A split targeting a line outside the breakdown | That line is not part of this obligation. |
+| A waiver of more than the order still owes, in another currency, or of nothing | A waiver closes what is owed; it is never capped and spilled like money arriving. |
 | Reversing more than the source allocated to that obligation | A source can only undo its own money. |

@@ -198,6 +198,17 @@ final class DefaultChartOfAccountsTest extends TestCase
     }
 
     #[Test]
+    public function waiversIsAnExpenseBecauseTheBusinessChoseToAbsorbIt(): void
+    {
+        // A waived shortfall is a decision, not a failed collection, so it stays
+        // out of bad_debt and out of revenue: the sale stands and the business pays.
+        $account = $this->chart->waivers();
+
+        self::assertSame('waivers', $account->code);
+        self::assertSame(AccountType::Expense, $account->type);
+    }
+
+    #[Test]
     public function creditNotesAreContraIncomeBecauseTheySayASaleWasOverstated(): void
     {
         $account = $this->chart->creditNotes();

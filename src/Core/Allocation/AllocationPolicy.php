@@ -7,6 +7,8 @@ namespace JoelButcher\Billing\Core\Allocation;
 use Brick\Money\Money;
 use DomainException;
 use JoelButcher\Billing\Contracts\Allocation\AllocatedAmount;
+use JoelButcher\Billing\Contracts\Allocation\FundingSourceKind;
+use JoelButcher\Billing\Contracts\Allocation\FundingSourceRef;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use Psl\Iter;
 
@@ -29,6 +31,76 @@ final class AllocationPolicy
     {
         if ($lineCaps !== []) {
             throw new DomainException('This order has a line breakdown; allocate across its lines.');
+        }
+    }
+
+    /**
+     * A waiver closes the order as a whole, so it has no line to land on and cannot be
+     * split across lines.
+     */
+    public static function assertCanAllocateAcrossLines(FundingSourceRef $source): void
+    {
+        if ($source->kind === FundingSourceKind::Waiver) {
+            throw new DomainException('A waiver closes the order as a whole; allocate it without lines.');
+        }
+    }
+
+    /**
+     * Whether a waiver offered now is one already recorded, so it records nothing again.
+     *
+     * A waiver reference is one fact for good. The same reference for the same amount is
+     * the same decision delivered twice, and is a no-op. The same reference for any other
+     * amount, or again once its allocation was reversed, is refused: the ledger counts the
+     * reference once, so allocating it a second time would leave the two disagreeing.
+     *
+     * @param Money|null $recorded the amount this reference was first recorded for, null if never
+     * @param Money      $net      what the reference has allocated to the order now, less than `$recorded`
+     *                             once it has been reversed
+     *
+     * @return bool true when this is a redelivery to ignore, false when it is new
+     */
+    public static function isWaiverReplay(FundingSourceRef $source, ?Money $recorded, Money $net, Money $offered): bool
+    {
+        if ($recorded === null) {
+            return false;
+        }
+
+        if (
+            $recorded->getCurrency()->is($offered->getCurrency())
+            && $recorded->isEqualTo($offered)
+            && $net->isEqualTo($recorded)
+        ) {
+            return true;
+        }
+
+        throw new DomainException(
+            "waiver {$source->reference} was already recorded for {$recorded->getCurrency()} {$recorded->getAmount()}",
+        );
+    }
+
+    /**
+     * A waiver closes what the order still owes, so unlike money arriving it is never
+     * capped and spilled: more than is owed would be an overpayment of nothing, and is
+     * refused. A waiver in another currency is refused for the same reason, since it
+     * could not be set against what is owed.
+     *
+     * @param Money $remaining what the order still owes: nothing, once it is closed
+     * @param Money $amount    what the business is giving up
+     */
+    public static function assertWaivable(Money $remaining, Money $amount): void
+    {
+        $currency = $remaining->getCurrency();
+
+        if (!$amount->getCurrency()->is($currency)) {
+            throw new DomainException("A waiver must be in {$currency}, the currency the order owes.");
+        }
+
+        if (!$amount->isPositive()) {
+            throw new DomainException('A waiver must be more than zero.');
+        }
+
+        if ($amount->isGreaterThan($remaining)) {
+            throw new DomainException("only {$currency} {$remaining->getAmount()} is owed");
         }
     }
 

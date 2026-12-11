@@ -71,6 +71,11 @@ final readonly class DefaultChartOfAccounts implements ChartOfAccounts
         return new AccountReference(AccountType::Expense, 'bad_debt');
     }
 
+    public function waivers(): AccountReference
+    {
+        return new AccountReference(AccountType::Expense, 'waivers');
+    }
+
     public function goodwillCredits(): AccountReference
     {
         return new AccountReference(AccountType::Expense, 'goodwill_credits');

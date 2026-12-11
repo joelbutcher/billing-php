@@ -200,9 +200,23 @@ public function onWithdrawal(LenderEvent $event): ?AddressedCommand
 }
 ```
 
-Claim the lender's event id before anything acts on it, as for any webhook. The advance does not
-recognise a redelivered fact: a second `recordClawback()` for the same lender event is a second
-clawback.
+Claim the lender's event id before anything acts on it, as for any webhook. The advance also
+recognises a lender fact it has already recorded, by its reference:
+
+- **An exact repeat records nothing.** The same reference, for the same kind of fact and the same
+  amount, is the same fact arriving again, even under a new transaction id. The call returns and no
+  event is recorded.
+- **A reused reference is refused.** The same reference for another kind of fact, or for another
+  amount (an amount in another currency included), is a different fact claiming a used reference.
+- **Tax is not compared.** A refund to the lender repeated with another tax breakdown, but the same
+  reference and gross, counts as a repeat.
+- **Another lender's reference is refused first.** A reference naming another lender is refused
+  before the advance looks for a repeat, so a misrouted fact is never taken for one.
+
+A replay of `fund()` itself is guarded only by the stream. `fund()` starts a new advance, so it has no
+earlier facts to compare against, and under a new `LenderAdvanceId` a redelivered funding is a second
+advance. Derive the `LenderAdvanceId` from the lender's advance reference, so a redelivered funding names
+the stream that already exists, and have your event store refuse a second start of one stream.
 
 ## Mapping lender events onto the core
 
@@ -334,6 +348,8 @@ it was:
 | An amount in another currency than the advance | The running totals are in one currency |
 | A reference whose provider is not the advance's lender | The reference picks the `lender_clearing` account a posting reaches |
 | An advance that names no order, or one order twice | There would be nothing, or something twice, to pay |
+| A reference already recorded for another kind of fact | One reference is one lender fact |
+| A reference already recorded for another amount, or in another currency | One reference is one lender fact; an exact repeat records nothing instead |
 | Commission taken back beyond the commission recorded | The lender cannot take back more than it paid |
 | Clawbacks and refunds to the lender beyond the advance | An advance cannot give back more than it brought in |
 

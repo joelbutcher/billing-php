@@ -91,6 +91,8 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
         ExternalRef $commission,
         Instant $recordedAt,
     ): void {
+        LenderAdvancePolicy::assertNamesTheLender($this->lender, $commission, 'commission');
+
         if (LenderAdvancePolicy::isRepeat($this->references, $commission, 'commission', $amount)) {
             return;
         }
@@ -106,6 +108,8 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
         ExternalRef $clawback,
         Instant $recordedAt,
     ): void {
+        LenderAdvancePolicy::assertNamesTheLender($this->lender, $clawback, 'commission clawback');
+
         if (LenderAdvancePolicy::isRepeat($this->references, $clawback, 'commission_clawback', $amount)) {
             return;
         }
@@ -128,6 +132,8 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
         ExternalRef $clawback,
         Instant $recordedAt,
     ): void {
+        LenderAdvancePolicy::assertNamesTheLender($this->lender, $clawback, 'clawback');
+
         if (LenderAdvancePolicy::isRepeat($this->references, $clawback, 'clawback', $amount)) {
             return;
         }
@@ -153,6 +159,8 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
         ExternalRef $refund,
         Instant $refundedAt,
     ): void {
+        LenderAdvancePolicy::assertNamesTheLender($this->lender, $refund, 'refund to the lender');
+
         if (LenderAdvancePolicy::isRepeat($this->references, $refund, 'refund_to_lender', $gross)) {
             return;
         }

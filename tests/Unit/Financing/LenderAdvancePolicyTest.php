@@ -358,6 +358,15 @@ final class LenderAdvancePolicyTest extends TestCase
     }
 
     #[Test]
+    public function aReferenceReusedInAnotherCurrencyIsRefusedAsAnotherAmount(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('CLW-1 was already recorded as GBP 400.00');
+
+        LenderAdvancePolicy::isRepeat(self::recordedClawback(), self::clw(), 'clawback', Money::of('400.00', 'EUR'));
+    }
+
+    #[Test]
     public function aReferenceReusedForAnotherKindIsRefused(): void
     {
         $this->expectException(DomainException::class);
@@ -409,5 +418,24 @@ final class LenderAdvancePolicyTest extends TestCase
             'refund_to_lender',
             self::gbp('400.00'),
         );
+    }
+
+    #[Test]
+    public function aReferenceNamingTheLenderPassesTheLenderCheck(): void
+    {
+        LenderAdvancePolicy::assertNamesTheLender(self::lender(), self::ref(), 'clawback');
+
+        $this->expectNotToPerformAssertions();
+    }
+
+    #[Test]
+    public function aReferenceNamingAnotherLenderFailsTheLenderCheck(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage(
+            'The clawback reference names other_lender, but the advance is from acme_lender.',
+        );
+
+        LenderAdvancePolicy::assertNamesTheLender(self::lender(), self::ref('other_lender'), 'clawback');
     }
 }

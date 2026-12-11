@@ -93,12 +93,12 @@ final class LenderAdvanceTest extends TestCase
         );
     }
 
-    private static function commission(string $amount): LenderAdvanceCommissionRecorded
+    private static function commission(string $amount, ?string $id = null): LenderAdvanceCommissionRecorded
     {
         return new LenderAdvanceCommissionRecorded(
             TransactionId::fromString('txn-com'),
             self::gbp($amount),
-            self::ref('commission'),
+            self::ref('commission', id: $id),
             Instant::of(2_000),
         );
     }
@@ -248,6 +248,20 @@ final class LenderAdvanceTest extends TestCase
     }
 
     #[Test]
+    public function aClawbackReferenceReusedInAnotherCurrencyIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded(), self::clawback('400.00', 'CLW-1'))
+            ->when(static fn(LenderAdvance $advance) => $advance->recordClawback(
+                TransactionId::fromString('txn-clw-2'),
+                Money::of('400.00', 'EUR'),
+                self::ref('clawback', id: 'CLW-1'),
+                Instant::of(4_000),
+            ))
+            ->thenFailsWith(DomainException::class, 'CLW-1 was already recorded as GBP 400.00');
+    }
+
+    #[Test]
     public function aClawbackReferenceReusedForARefundIsRefused(): void
     {
         self::scenario()
@@ -260,6 +274,74 @@ final class LenderAdvanceTest extends TestCase
                 Instant::of(4_000),
             ))
             ->thenFailsWith(DomainException::class, 'CLW-1 was already recorded as a clawback');
+    }
+
+    #[Test]
+    public function aRepeatUnderAnotherLendersReferenceIsRefusedNotDropped(): void
+    {
+        self::scenario()
+            ->given(self::funded(), self::clawback('400.00', 'CLW-1'))
+            ->when(static fn(LenderAdvance $advance) => $advance->recordClawback(
+                TransactionId::fromString('txn-clw-again'),
+                self::gbp('400.00'),
+                self::ref('clawback', 'other_lender', 'CLW-1'),
+                Instant::of(4_000),
+            ))
+            ->thenFailsWith(DomainException::class, 'The clawback reference names other_lender');
+    }
+
+    #[Test]
+    public function aCommissionCommissionClawbackOrRefundRepeatUnderAnotherLendersReferenceIsRefused(): void
+    {
+        $given = [
+            self::funded(),
+            self::commission('90.00', 'CMS-1'),
+            new LenderAdvanceCommissionClawbackRecorded(
+                TransactionId::fromString('txn-ccb'),
+                self::gbp('10.00'),
+                self::ref('commission_clawback', id: 'CCB-1'),
+                Instant::of(3_100),
+            ),
+            new LenderAdvanceRefundedToLender(
+                TransactionId::fromString('txn-ref'),
+                self::gbp('100.00'),
+                [],
+                self::ref('refund', id: 'RTL-1'),
+                self::orders(),
+                Instant::of(3_500),
+            ),
+        ];
+
+        self::scenario()
+            ->given(...$given)
+            ->when(static fn(LenderAdvance $advance) => $advance->recordCommission(
+                TransactionId::fromString('txn-again-1'),
+                self::gbp('90.00'),
+                self::ref('commission', 'other_lender', 'CMS-1'),
+                Instant::of(4_000),
+            ))
+            ->thenFailsWith(DomainException::class, 'The commission reference names other_lender');
+
+        self::scenario()
+            ->given(...$given)
+            ->when(static fn(LenderAdvance $advance) => $advance->recordCommissionClawback(
+                TransactionId::fromString('txn-again-2'),
+                self::gbp('10.00'),
+                self::ref('commission_clawback', 'other_lender', 'CCB-1'),
+                Instant::of(4_001),
+            ))
+            ->thenFailsWith(DomainException::class, 'The commission clawback reference names other_lender');
+
+        self::scenario()
+            ->given(...$given)
+            ->when(static fn(LenderAdvance $advance) => $advance->refundToLender(
+                TransactionId::fromString('txn-again-3'),
+                self::gbp('100.00'),
+                [],
+                self::ref('refund', 'other_lender', 'RTL-1'),
+                Instant::of(4_002),
+            ))
+            ->thenFailsWith(DomainException::class, 'The refund to the lender reference names other_lender');
     }
 
     #[Test]

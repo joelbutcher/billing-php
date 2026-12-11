@@ -93,7 +93,9 @@ final class LenderAdvancePolicy
             throw new DomainException("{$ref->id} was already recorded as {$article} {$name}.");
         }
 
-        if (!$earlier['amount']->isEqualTo($amount)) {
+        // Currency first: Brick refuses to compare money in two currencies with an exception of
+        // its own, and a reused reference in another currency is just another amount.
+        if (!$earlier['amount']->getCurrency()->is($amount->getCurrency()) || !$earlier['amount']->isEqualTo($amount)) {
             throw new DomainException("{$ref->id} was already recorded as {$earlier['amount']}.");
         }
 
@@ -171,9 +173,13 @@ final class LenderAdvancePolicy
     }
 
     /**
+     * The reference's provider decides which `lender_clearing` account a posting reaches, so
+     * this runs before {@see self::isRepeat()}: a fact misrouted to another lender is refused,
+     * never taken for a repeat of one already recorded under the same id.
+     *
      * @param non-empty-string $noun
      */
-    private static function assertNamesTheLender(Provider $lender, ExternalRef $ref, string $noun): void
+    public static function assertNamesTheLender(Provider $lender, ExternalRef $ref, string $noun): void
     {
         if (!$ref->provider->equals($lender)) {
             throw new DomainException(

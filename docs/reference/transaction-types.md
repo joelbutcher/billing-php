@@ -144,8 +144,9 @@ deliberately excluded, because the tax on them is still owed.
 ## Notes on specific types
 
 **Lender money nets in `lender_clearing:{provider}`.** An advance and commission are what the
-lender owes you; a `lender_settlement` is the lender paying it into the bank, and a `lender_payment` is you paying the lender; an `advance_clawback`,
-`refund_to_lender` or `commission_clawback` is money you owe back. The account may go
+lender owes you; a `lender_settlement` is the lender paying it into the bank, and a `lender_payment`
+is you paying the lender; an `advance_clawback`, `refund_to_lender` or `commission_clawback` is money
+you owe back. The account may go
 negative when you owe the lender more than it owes you. The core does not match a settlement to
 the advances it covers. Use `refund_to_lender` when the sale itself is undone (it relieves the
 tax you give it), and `advance_clawback` when the sale stands and part of the advance goes back.

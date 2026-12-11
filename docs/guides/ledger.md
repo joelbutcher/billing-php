@@ -981,7 +981,7 @@ pieces each one uses:
 | `billing.payment.dispute_fee_charged` | `PaymentTransactionFactory::fromDisputeFeeCharged()` (`dispute_fee`) | `recordTransaction()` |
 | `billing.refund.succeeded` | `Refund::producedTransaction()`, built by `RefundTransactionFactory` (`refund` or `refund_to_balance`) | `recordTransaction()` |
 | `billing.lender_advance.funded`, `.commission_recorded`, `.commission_clawback_recorded`, `.clawback_recorded`, `.refunded_to_lender` | `LenderAdvance::producedTransactions()`, built by `LenderAdvanceTransactionFactory` | `recordTransaction()` |
-| a lender's transfer reaching your bank | `LenderSettlementTransactionFactory::forSettlement()` (`lender_settlement`) | `recordTransaction()` |
+| a lender's transfer reaching your bank, or you paying a lender | `LenderSettlementTransactionFactory::forSettlement()` (`lender_settlement`) or `forPayment()` (`lender_payment`); `LenderStatementNet` chooses by the sign of a statement's net | `recordTransaction()` |
 | `billing.settlement.fee_recorded`, `billing.settlement.payout_recorded` | the event's `transaction` property (or `Settlement::recordedTransactions()`) | `recordTransaction()` |
 | `billing.balance.credited` | a `Transaction` typed by `CreditSource::toLedgerTransactionType()` | `recordTransaction()` |
 | `billing.balance.applied_to_order` | a `BalanceDebit` transaction | `recordTransaction()` |

@@ -6,6 +6,7 @@ namespace JoelButcher\Billing\Core\Ledger;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
+use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Shared\Provider;
@@ -37,7 +38,7 @@ final readonly class LenderStatementNet
     /**
      * @param Money $net positive when the lender pays the business, negative when the business pays the lender
      *
-     * @throws \InvalidArgumentException when the statement reference is empty
+     * @throws InvalidArgumentException when the statement reference is empty
      */
     public static function of(
         TransactionId $transactionId,
@@ -46,6 +47,11 @@ final readonly class LenderStatementNet
         string $statementReference,
         Instant $at,
     ): self {
+        // Checked before the zero case, so a statement with no reference is refused whichever way it netted.
+        if ($statementReference === '') {
+            throw new InvalidArgumentException('A lender statement needs a reference.');
+        }
+
         if ($net->isZero()) {
             return new self(None());
         }

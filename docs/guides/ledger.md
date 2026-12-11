@@ -180,7 +180,7 @@ chart. On any other chart, posting it throws `UnsupportedTransactionType`. See
 ## Charts of accounts
 
 A `ChartOfAccounts` maps each accounting role to an `AccountReference` (a code plus an `AccountType`).
-It has 18 methods:
+It has 19 methods:
 
 | Method | `DefaultChartOfAccounts` code | Type |
 |---|---|---|

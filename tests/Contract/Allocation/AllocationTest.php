@@ -1137,7 +1137,20 @@ final class AllocationTest extends TestCase
     }
 
     #[Test]
-    public function aWaiverAgainForADifferentAmountIsCheckedAgainstWhatIsStillOwed(): void
+    public function aWaiverReferenceReusedForAnotherAmountWithinWhatIsOwedIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'), self::recorded('150.00', source: self::waiver()))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('50.00'),
+                self::whole(self::gbp('50.00')),
+            ))
+            ->thenFailsWith(DomainException::class, 'waiver WVR-1 was already recorded for GBP 150.00');
+    }
+
+    #[Test]
+    public function aWaiverReferenceReusedForAnotherAmountPastWhatIsOwedIsRefusedAsAReuse(): void
     {
         self::scenario()
             ->given(self::opened('900.00'), self::recorded('700.00'), self::recorded('150.00', source: self::waiver()))
@@ -1146,7 +1159,53 @@ final class AllocationTest extends TestCase
                 self::gbp('60.00'),
                 self::whole(self::gbp('60.00')),
             ))
-            ->thenFailsWith(DomainException::class, 'only GBP 50.00 is owed');
+            ->thenFailsWith(DomainException::class, 'waiver WVR-1 was already recorded for GBP 150.00');
+    }
+
+    #[Test]
+    public function aWaiverReferenceReusedInAnotherCurrencyIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::opened('900.00'), self::recorded('700.00'), self::recorded('150.00', source: self::waiver()))
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                Money::of('150.00', 'USD'),
+                FundingCapacity::exactly(Money::of('150.00', 'USD')),
+            ))
+            ->thenFailsWith(DomainException::class, 'waiver WVR-1 was already recorded for GBP 150.00');
+    }
+
+    #[Test]
+    public function aWaiverReferenceCannotBeReusedAfterItsAllocationWasReversed(): void
+    {
+        self::scenario()
+            ->given(
+                self::opened('900.00'),
+                self::recorded('700.00'),
+                self::recorded('200.00', source: self::waiver()),
+                self::reversed('200.00', source: self::waiver()),
+            )
+            ->when(static fn(Allocation $allocation) => $allocation->allocate(
+                self::waiver(),
+                self::gbp('200.00'),
+                self::whole(self::gbp('200.00')),
+            ))
+            ->thenFailsWith(DomainException::class, 'waiver WVR-1 was already recorded for GBP 200.00');
+    }
+
+    #[Test]
+    public function aWaiverCannotBeAllocatedAcrossLines(): void
+    {
+        self::scenario()
+            ->given(self::openedWithBreakdown())
+            ->when(static fn(Allocation $allocation) => $allocation->allocateAcrossLines(
+                self::waiver(),
+                self::gbp('50.00'),
+                self::whole(self::gbp('50.00')),
+                self::line('goods', '30.00'),
+                self::line('service', '20.00'),
+            ))
+            ->thenFailsWith(DomainException::class, 'A waiver closes the order as a whole; allocate it without lines.');
     }
 
     #[Test]

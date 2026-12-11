@@ -38,8 +38,9 @@ use JoelButcher\Billing\Contracts\Shared\Provider;
 final class ShortfallWaiverTransactionFactory
 {
     /**
-     * @param OrderId $order the order whose shortfall is waived; the ledger posts against `accounts_receivable`
-     *                       as a whole and holds no order, so this names the order the call is for
+     * @param OrderId $order accepted so the call reads against an order; it is not recorded. The ledger posts
+     *                       against `accounts_receivable` as a whole and holds no order, so `$reference` is
+     *                       the only link back to the waiver
      *
      * @throws \InvalidArgumentException when the amount is not positive or the reference is empty
      */

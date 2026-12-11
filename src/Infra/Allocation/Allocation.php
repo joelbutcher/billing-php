@@ -78,6 +78,9 @@ final class Allocation implements AllocationAggregateRoot
     /** @var array<string, array<string, Money>> funding source key => (obligation key => net allocated) */
     private array $bySource;
 
+    /** @var array<string, Money> waiver source key => the amount it was recorded for, kept even once reversed */
+    private array $waived;
+
     public static function open(
         AllocationId $allocationId,
         OrderId $order,
@@ -103,11 +106,17 @@ final class Allocation implements AllocationAggregateRoot
         AllocationPolicy::assertCanAllocateAtOrderLevel($this->lineCaps);
 
         if ($source->kind === FundingSourceKind::Waiver) {
-            // A waiver is a decision, not money arriving, so the same decision redelivered is
-            // the same fact rather than a second one, and one that outruns the order is refused
-            // rather than spilled. What it has already closed is no longer owed, so the replay
-            // check comes first.
-            if ($this->hasAlreadyWaived($source, $offered)) {
+            // A waiver is a decision, not money arriving, so its reference is one fact for good:
+            // the same decision redelivered is recorded once, and the reference is never reused,
+            // not for another amount and not after a reversal. One that outruns the order is
+            // refused rather than spilled. What it has already closed is no longer owed, so the
+            // replay check comes first.
+            if (AllocationPolicy::isWaiverReplay(
+                $source,
+                $this->waived[$source->key()] ?? null,
+                $this->netAllocatedBy($source, ObligationRef::forOrder($this->order)),
+                $offered,
+            )) {
                 return;
             }
 
@@ -126,6 +135,7 @@ final class Allocation implements AllocationAggregateRoot
         FundingCapacity $capacity,
         AllocatedAmount ...$lines,
     ): void {
+        AllocationPolicy::assertCanAllocateAcrossLines($source);
         $match = AllocationPolicy::assertLineSplitAllowed(
             $this->order,
             $this->obligationTotal,
@@ -206,17 +216,6 @@ final class Allocation implements AllocationAggregateRoot
         return $this->closed ? Money::zero($this->obligationTotal->getCurrency()) : $this->remaining();
     }
 
-    private function hasAlreadyWaived(FundingSourceRef $source, Money $offered): bool
-    {
-        if (!$offered->getCurrency()->is($this->obligationTotal->getCurrency())) {
-            return false;
-        }
-
-        $waived = $this->netAllocatedBy($source, ObligationRef::forOrder($this->order));
-
-        return $waived->isPositive() && $waived->isEqualTo($offered);
-    }
-
     private function allocatedToKey(string $key): Money
     {
         return $this->lineAllocated[$key] ?? Money::zero($this->obligationTotal->getCurrency());
@@ -249,6 +248,7 @@ final class Allocation implements AllocationAggregateRoot
         $this->lineCaps = [];
         $this->lineAllocated = [];
         $this->bySource = [];
+        $this->waived = [];
         $this->closed = false;
 
         foreach ($event->lineCaps as $cap) {
@@ -258,6 +258,10 @@ final class Allocation implements AllocationAggregateRoot
 
     protected function applyAllocationRecorded(AllocationRecorded $event): void
     {
+        if ($event->source->kind === FundingSourceKind::Waiver) {
+            $this->waived[$event->source->key()] ??= $event->amount;
+        }
+
         $this->totalAllocated = $this->totalAllocated->plus($event->amount);
 
         $key = $event->obligation->key();

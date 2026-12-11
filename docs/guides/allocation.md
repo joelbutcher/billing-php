@@ -256,6 +256,9 @@ $transaction = ShortfallWaiverTransactionFactory::forWaiver(
 );
 ```
 
+`$orderId` is accepted so the call reads against an order. It is not recorded, so `WVR-1` is the only link
+between the transaction and the order.
+
 On a £900.00 order with £700.00 allocated, waiving £200.00 leaves `remaining()` at £0.00.
 
 A waiver is held to what the order owes, where money that arrives is capped and the excess kept as an
@@ -264,10 +267,13 @@ overpayment:
 - More than the order owes is refused with `only GBP 200.00 is owed`, not spilled. The same goes for a
   closed allocation, which owes nothing.
 - A waiver in another currency, or of nothing, is refused.
-- The same waiver again, under the same reference and for the same amount, records nothing, so a
-  redelivered decision is not counted twice.
-- Like other sources it is bounded by its `FundingCapacity`, and it funds only an order without a line
-  breakdown.
+- A waiver reference is one fact, for good. The same waiver again, under the same reference and for the
+  same amount, records nothing, so a redelivered decision is not counted twice. The same reference for
+  any other amount, or again after its allocation was reversed, is refused with
+  `waiver WVR-1 was already recorded for GBP 200.00`: use a new reference for a new decision.
+- Like other sources it is bounded by its `FundingCapacity`.
+- It closes the order as a whole, so `allocateAcrossLines()` refuses it, and an order with a line
+  breakdown cannot be waived through `allocate()` either.
 
 A waiver does not relieve tax. Its tax stays owed, as for a write-off.
 

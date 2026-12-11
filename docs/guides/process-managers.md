@@ -317,12 +317,12 @@ Shares a lender's advance across the orders it pays for. See [Lender finance](fi
 Takes money going back to a lender out of the orders its advance paid for. One instance per advance,
 handling every return on it.
 
-- On `billing.lender_advance.clawback_recorded` or `billing.lender_advance.refunded_to_lender` it reverses that amount from the advance's allocations, capped at
+- On `billing.lender_advance.clawback_recorded`, `billing.lender_advance.refunded_to_lender` or `billing.lender_advance.ended_early` it reverses that amount from the advance's allocations, capped at
   what the advance still has allocated, with caused `ReverseAllocation` commands.
 - It remembers what each allocation has left after the reversals it has already asked for, so a second
   return handled before the first one's reversals land never asks an allocation for more than it holds.
-- When a return's reversals are confirmed it raises `LenderAdvanceReturned` for that return. It never
-  completes, because another return on the same advance may follow.
+- When a return's reversals are confirmed it raises `LenderAdvanceReturned` for that return, or
+  `LenderAdvanceEndingReturned` for an early ending. It never completes, because another return on the same advance may follow.
 
 A commission clawback moves no allocation, so neither saga follows it.
 
@@ -350,6 +350,7 @@ should act on. Subscribe to the ones you care about; each is a plain `final read
 | `RefundOutcomeOverdue` | `RefundProcess` | Investigate a refund nobody answered |
 | `RefundReversalSettled` | `RefundProcess` | Take the refund out of your refunded total, recompute paid state, and decide how to pay the customer |
 | `LenderAdvanceReturned` | `LenderAdvanceReturnProcess` | Money went back to the lender and the named orders are paid for by that much less. For a clawback (`kind` is `AdvanceReturnKind::Clawback`), recompute their paid state and decide whether to collect another way; for a refund to the lender, add it to their refunded totals |
+| `LenderAdvanceEndingReturned` | `LenderAdvanceReturnProcess` | The lender ended the agreement early and the named orders are paid for by its whole figure less. Add its `undone` part to their refunded totals and treat its `owedAgain` part as after a clawback |
 | `OverlappingTopUpClaimEscalated` | `PrepaymentChargebackProcess` | Investigate a claim made while an earlier one on the same top-up was unresolved; nothing was recovered for it |
 | `TopUpClaimAwaitingBalanceEscalated` | `PrepaymentChargebackProcess` | Find the top-up's balance and credit it with `prepaymentFor()`; the episode waits until then |
 | `SettlementDiscrepancyEscalated` | `SettlementReconciliationProcess` | Open a ticket for finance |

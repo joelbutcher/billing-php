@@ -50,6 +50,7 @@ event and a ledger transaction:
 | The lender takes commission back | `RecordCommissionClawback` | `recordCommissionClawback()` | `billing.lender_advance.commission_clawback_recorded` | `commission_clawback` |
 | Part of the advance goes back to the lender and the sale stands | `RecordAdvanceClawback` | `recordClawback()` | `billing.lender_advance.clawback_recorded` | `advance_clawback` |
 | The sale is undone and the money goes back to the lender | `RefundAdvanceToLender` | `refundToLender()` | `billing.lender_advance.refunded_to_lender` | `refund_to_lender` |
+| The lender ends the agreement early and takes back one figure, part undoing the sale and part owed again | `EndLenderAdvanceEarly` | `endEarly()` | `billing.lender_advance.ended_early` | `refund_to_lender` for the undone part and `advance_clawback` for the part owed again, each only when it is not zero |
 
 The lender paying into your bank is not a fact on any one advance: a lender settles many advances in
 one transfer. Record it with `LenderSettlementTransactionFactory::forSettlement()`, which builds a
@@ -249,6 +250,18 @@ naming the orders that are no longer paid for by that much. Its `kind` says what
   `refunded` once both are given back. See [Ordering](ordering.md#refunded-state).
 
 Its `shortfall()` is any part of the return the advance no longer had allocated.
+
+An early ending raises `LenderAdvanceEndingReturned` instead, because one figure means both things at
+once. Add its `undone` to the orders' refunded totals, as for a refund to the lender, and treat its
+`owedAgain` as after a clawback. Its `reason` is the `EndingReason` you gave `endEarly()`:
+`cancelled`, `settled_early`, `defaulted`, or a lower_snake_case reason of your own. The core never acts
+on it.
+
+`EndLenderAdvanceEarly` carries all three of the lender's figures (`taken`, `undone`, `owedAgain`) and
+refuses parts that do not add up when you make it. `endEarly()` takes only `taken` and `undone`, so the
+parts cannot disagree inside the advance, and it caps `taken` as a whole at what is left of the
+advance. It takes two transaction ids; the refund one identifies the ending to the return saga even
+when nothing is undone.
 
 A resume never prompts the customer. Whether they need another way to pay after a decline is your
 decision, so raise it yourself if you want one.

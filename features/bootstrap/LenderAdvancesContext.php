@@ -3,11 +3,13 @@
 declare(strict_types=1);
 
 use Behat\Behat\Context\Context;
+use Behat\Gherkin\Node\TableNode;
 use Behat\Step\Given;
 use Behat\Step\Then;
 use Behat\Step\When;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
+use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
@@ -16,6 +18,7 @@ use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Billing\Core\Financing\Command\EndLenderAdvanceEarly;
 use JoelButcher\Billing\Core\Financing\Command\FundLenderAdvance;
 use JoelButcher\Billing\Core\Financing\Command\RecordAdvanceClawback;
 use JoelButcher\Billing\Core\Financing\Command\RecordCommissionClawback;
@@ -27,8 +30,10 @@ use JoelButcher\Billing\Core\Ledger\DefaultPostingPolicy;
 use JoelButcher\Billing\Infra\Financing\LenderAdvance;
 use PHPUnit\Framework\Assert;
 use Psl\Collection\Vector;
+use Psl\Dict;
 use Psl\Iter;
 use Psl\Str;
+use Psl\Type;
 use Psl\Vec;
 
 /**
@@ -53,6 +58,12 @@ final class LenderAdvancesContext implements Context
     private array $recordedEventNames = [];
 
     private int $sequence = 0;
+
+    /**
+     * How many transactions the advance had produced before the latest step, so a step that
+     * records two facts at once can be asserted on everything it produced, and only that.
+     */
+    private int $producedBefore = 0;
 
     #[Given('lender :lender advances :amount GBP for order :order')]
     public function theLenderAdvances(string $lender, string $amount, string $order): void
@@ -142,16 +153,55 @@ final class LenderAdvancesContext implements Context
         );
     }
 
+    #[When('the lender ends the agreement early, taking back :taken GBP under reference :ref because it was :reason:')]
+    public function theLenderEndsTheAgreementEarly(string $taken, string $ref, string $reason, TableNode $parts): void
+    {
+        $undone = self::gbp('0.00');
+        $owedAgain = self::gbp('0.00');
+        $taxes = [];
+
+        foreach ($parts->getHash() as $row) {
+            $amount = self::gbp(Type\string()->coerce($row['amount'] ?? null));
+
+            match ($row['part'] ?? null) {
+                'undone' => $undone = $amount,
+                'owed again' => $owedAgain = $amount,
+                default => throw new RuntimeException('A part is "undone" or "owed again".'),
+            };
+
+            // Every other column is a tax code, with the tax inside that part.
+            foreach (Dict\drop($row, 2) as $code => $tax) {
+                if ($tax === '') {
+                    continue;
+                }
+
+                $taxes[] = new TaxTotal(
+                    self::code(Type\string()->coerce($code)),
+                    self::gbp(Type\string()->coerce($tax)),
+                );
+            }
+        }
+
+        $this->endEarly($taken, $undone, $owedAgain, $taxes, $ref, EndingReason::fromString($reason));
+    }
+
+    #[When(
+        'the lender ends the agreement early, taking back :taken GBP with :undone GBP undone and :owedAgain GBP owed again',
+    )]
+    public function theLenderEndsTheAgreementEarlyInParts(string $taken, string $undone, string $owedAgain): void
+    {
+        $this->endEarly($taken, self::gbp($undone), self::gbp($owedAgain), [], null, EndingReason::cancelled());
+    }
+
     #[Then('the advance has produced a :type transaction of :amount GBP')]
     public function theAdvanceHasProduced(string $type, string $amount): void
     {
-        $last = $this->transactions()[Iter\count($this->transactions()) - 1] ?? null;
+        $produced = $this->latestOfType($type);
 
-        Assert::assertInstanceOf(Transaction::class, $last, 'The advance has produced nothing.');
-        Assert::assertSame($type, $last->type->wireName());
+        Assert::assertInstanceOf(Transaction::class, $produced, "The latest step produced no {$type} transaction.");
         Assert::assertTrue(
-            $last->money->isEqualTo(self::gbp($amount)),
-            "Expected {$amount} GBP, the advance produced {$last->money}.",
+            $produced->money->isEqualTo(self::gbp($amount)),
+            "Expected {$amount} GBP, the advance produced {$produced->money}.",
         );
     }
 
@@ -187,7 +237,10 @@ final class LenderAdvancesContext implements Context
     #[Then('the refund to the lender relieves :amount GBP of :code')]
     public function theRefundRelieves(string $amount, string $code): void
     {
-        $refund = $this->transactions()[Iter\count($this->transactions()) - 1];
+        $refund = $this->latestOfType('refund_to_lender');
+
+        Assert::assertInstanceOf(Transaction::class, $refund, 'The latest step refunded nothing to the lender.');
+
         $entry = new DefaultPostingPolicy()->post($refund, new DefaultChartOfAccounts());
         $relieved = Vec\filter(
             $entry->lines->toArray(),
@@ -223,6 +276,7 @@ final class LenderAdvancesContext implements Context
     private function fund(string $lender, string $amount, string $order, string $provider): void
     {
         $this->refusal = null;
+        $this->producedBefore = 0;
 
         try {
             $this->advance = LenderAdvance::fund(
@@ -281,6 +335,7 @@ final class LenderAdvancesContext implements Context
     {
         $advance = $this->advance ?? throw new RuntimeException('No advance has been funded.');
         $this->refusal = null;
+        $this->producedBefore = Iter\count($this->transactions());
 
         try {
             match (true) {
@@ -309,6 +364,16 @@ final class LenderAdvancesContext implements Context
                     $command->refund,
                     $command->refundedAt,
                 ),
+                $command instanceof EndLenderAdvanceEarly => $advance->endEarly(
+                    $command->refundTransactionId,
+                    $command->clawbackTransactionId,
+                    $command->taken,
+                    $command->undone,
+                    $command->undoneTaxes,
+                    $command->ending,
+                    $command->reason,
+                    $command->endedAt,
+                ),
                 default => throw new LogicException('No handler for ' . $command::class . '.'),
             };
         } catch (DomainException $refused) {
@@ -316,6 +381,56 @@ final class LenderAdvancesContext implements Context
         }
 
         $this->release();
+    }
+
+    /**
+     * The consumer builds the command from the lender's three figures, and the command refuses
+     * parts that do not add up, so building it is part of what the handler catches.
+     *
+     * @param list<TaxTotal> $taxes
+     */
+    private function endEarly(
+        string $taken,
+        Money $undone,
+        Money $owedAgain,
+        array $taxes,
+        ?string $ref,
+        EndingReason $reason,
+    ): void {
+        try {
+            $command = new EndLenderAdvanceEarly(
+                self::advanceId(),
+                $this->nextTransactionId(),
+                $this->nextTransactionId(),
+                self::gbp($taken),
+                $undone,
+                $owedAgain,
+                $taxes,
+                $this->ref('early_ending', $ref),
+                $reason,
+                $this->nextInstant(),
+            );
+        } catch (DomainException $refused) {
+            $this->refusal = $refused;
+            $this->producedBefore = Iter\count($this->transactions());
+
+            return;
+        }
+
+        $this->handle($command);
+    }
+
+    /** The transaction of this type that the latest step produced, if it produced one. */
+    private function latestOfType(string $type): ?Transaction
+    {
+        $produced = Vec\filter(
+            Vec\slice($this->transactions(), $this->producedBefore),
+            static fn(Transaction $transaction): bool => $transaction->type->wireName() === $type,
+        );
+
+        Assert::assertLessThanOrEqual(1, Iter\count($produced), "The latest step produced more than one {$type}.");
+
+        return Iter\first($produced);
     }
 
     /** Keep the names of what the advance recorded, as the event store would write them. */

@@ -12,6 +12,7 @@ use JoelButcher\Billing\Contracts\Allocation\AllocationId;
 use JoelButcher\Billing\Contracts\Allocation\FundingSourceRef;
 use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
 use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
+use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
@@ -32,8 +33,10 @@ use JoelButcher\Billing\Core\Allocation\Command\ReverseAllocation;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationReversed;
 use JoelButcher\Billing\Core\Financing\Event\AdvanceReturn;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceClawbackRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceEndedEarly;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceRefundedToLender;
 use JoelButcher\Billing\Core\Process\LenderAdvanceReturnProcess;
+use JoelButcher\Billing\Core\Process\Notification\LenderAdvanceEndingReturned;
 use JoelButcher\Billing\Core\Process\Notification\LenderAdvanceReturned;
 use JoelButcher\Billing\Tests\Unit\Process\Fixtures\Delivery;
 use LogicException;
@@ -49,6 +52,7 @@ use stdClass;
 #[CoversClass(LenderAdvanceState::class)]
 #[CoversClass(LenderAdvanceReturnState::class)]
 #[CoversClass(LenderAdvanceReturned::class)]
+#[CoversClass(LenderAdvanceEndingReturned::class)]
 final class LenderAdvanceReturnProcessTest extends TestCase
 {
     private const string TYPE = 'lender_advance_return';
@@ -191,6 +195,7 @@ final class LenderAdvanceReturnProcessTest extends TestCase
             [
                 LenderAdvanceClawbackRecorded::class => MessageHeaders::CORRELATION_ID,
                 LenderAdvanceRefundedToLender::class => MessageHeaders::CORRELATION_ID,
+                LenderAdvanceEndedEarly::class => MessageHeaders::CORRELATION_ID,
                 AllocationReversed::class => MessageHeaders::CORRELATION_ID,
             ],
             LenderAdvanceReturnProcess::correlateBy(),
@@ -260,6 +265,112 @@ final class LenderAdvanceReturnProcessTest extends TestCase
             self::orders(['order-1']),
             Instant::of(1_700_000_000),
         )];
+        yield 'early ending' => [self::endedEarly('120.00', '70.00')];
+    }
+
+    private static function endedEarly(string $taken, string $undone): LenderAdvanceEndedEarly
+    {
+        return new LenderAdvanceEndedEarly(
+            TransactionId::fromString('txn-end-rtl'),
+            TransactionId::fromString('txn-end-clw'),
+            Money::of($taken, 'GBP'),
+            Money::of($undone, 'GBP'),
+            [],
+            new ExternalRef(Provider::fromString('acme_lender'), 'early_ending', 'END-1'),
+            EndingReason::cancelled(),
+            self::orders(['order-1']),
+            Instant::of(1_700_000_000),
+        );
+    }
+
+    /**
+     * @return list<LenderAdvanceEndingReturned>
+     */
+    private static function endingsAnnounced(LenderAdvanceReturnProcess $process): array
+    {
+        $announced = [];
+
+        foreach ($process->reaction()->notifications() as $notification) {
+            if (!$notification instanceof LenderAdvanceEndingReturned) {
+                continue;
+            }
+
+            $announced[] = $notification;
+        }
+
+        return $announced;
+    }
+
+    #[Test]
+    public function anEarlyEndingIsReversedAndReportedWithBothAmounts(): void
+    {
+        $process = new LenderAdvanceReturnProcess();
+        self::returned(
+            $process,
+            self::allocated(['order-1'], self::target('order-1', '900.00')),
+            self::endedEarly('500.00', '300.00'),
+        );
+
+        // Remembered while the reversal is in flight, so a stored state still knows the split.
+        $inFlight = $process->state()->returns[0];
+        self::assertTrue($inFlight->undone->unwrapOr(null)?->isEqualTo(Money::of('300.00', 'GBP')));
+        self::assertTrue($inFlight->reason->unwrapOr(null)?->equals(EndingReason::cancelled()));
+        self::assertSame([], self::endingsAnnounced($process));
+
+        self::acknowledge($process, 'order-1', '500.00');
+
+        $announced = self::endingsAnnounced($process);
+
+        self::assertSame([], self::announced($process), 'an early ending is reported once, with its split');
+        self::assertCount(1, $announced);
+        self::assertTrue($announced[0]->advance->equals(self::advance()));
+        self::assertSame('txn-end-rtl', $announced[0]->transaction->value);
+        self::assertSame(
+            ['order-1'],
+            Vec\map($announced[0]->orders, static fn(OrderId $order): string => $order->value),
+        );
+        self::assertTrue($announced[0]->returned->isEqualTo(Money::of('500.00', 'GBP')));
+        self::assertTrue($announced[0]->undone->isEqualTo(Money::of('300.00', 'GBP')));
+        self::assertTrue($announced[0]->owedAgain->isEqualTo(Money::of('200.00', 'GBP')));
+        self::assertTrue($announced[0]->reversed->isEqualTo(Money::of('500.00', 'GBP')));
+        self::assertTrue($announced[0]->shortfall()->isZero());
+        self::assertTrue($announced[0]->returnedAt->isEqualTo(Instant::of(1_700_000_000)));
+        self::assertTrue($announced[0]->reason->equals(EndingReason::cancelled()));
+    }
+
+    #[Test]
+    public function anEarlyEndingLargerThanWhatIsAllocatedReportsTheShortfall(): void
+    {
+        $process = new LenderAdvanceReturnProcess();
+        self::returned(
+            $process,
+            self::allocated(['order-1'], self::target('order-1', '400.00')),
+            self::endedEarly('500.00', '0.00'),
+        );
+        self::acknowledge($process, 'order-1', '400.00');
+
+        $announced = self::endingsAnnounced($process);
+
+        self::assertCount(1, $announced);
+        self::assertTrue($announced[0]->undone->isZero());
+        self::assertTrue($announced[0]->owedAgain->isEqualTo(Money::of('500.00', 'GBP')));
+        self::assertTrue($announced[0]->reversed->isEqualTo(Money::of('400.00', 'GBP')));
+        self::assertTrue($announced[0]->shortfall()->isEqualTo(Money::of('100.00', 'GBP')));
+    }
+
+    #[Test]
+    public function aPlainClawbackStillReportsLenderAdvanceReturned(): void
+    {
+        $process = new LenderAdvanceReturnProcess();
+        self::returned($process, self::allocated(['order-1'], self::target('order-1', '120.00')));
+
+        self::assertTrue($process->state()->returns[0]->undone->isNone());
+        self::assertTrue($process->state()->returns[0]->reason->isNone());
+
+        self::acknowledge($process, 'order-1', '120.00');
+
+        self::assertCount(1, self::announced($process));
+        self::assertSame([], self::endingsAnnounced($process));
     }
 
     #[Test]

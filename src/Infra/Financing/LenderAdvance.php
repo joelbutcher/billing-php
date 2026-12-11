@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Infra\Financing;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use EventSauce\EventSourcing\AggregateRootBehaviour;
+use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceAggregateRoot;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
@@ -18,6 +19,7 @@ use JoelButcher\Billing\Core\Financing\Command\FundLenderAdvance;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceClawbackRecorded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionClawbackRecorded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceEndedEarly;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceFunded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceRefundedToLender;
 use JoelButcher\Billing\Core\Financing\LenderAdvancePolicy;
@@ -190,6 +192,63 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
         );
     }
 
+    public function endEarly(
+        TransactionId $refundTransaction,
+        TransactionId $clawbackTransaction,
+        Money $taken,
+        Money $undone,
+        array $undoneTaxes,
+        ExternalRef $ending,
+        EndingReason $reason,
+        Instant $endedAt,
+    ): void {
+        LenderAdvancePolicy::assertNamesTheLender($this->lender, $ending, "lender's early ending");
+
+        if (LenderAdvancePolicy::isRepeat($this->references, $ending, 'early_ending', $taken)) {
+            return;
+        }
+
+        LenderAdvancePolicy::assertEarlyEnding($taken, $undone, $taken->minus($undone));
+
+        // The cap is on the lender's whole figure, never on each part alone.
+        LenderAdvancePolicy::assertReturn(
+            $this->lender,
+            $this->amount,
+            $this->returned,
+            $taken,
+            $ending,
+            "lender's early ending",
+        );
+        LenderAdvancePolicy::assertTaxOnlyOnWhatIsUndone($undone, $undoneTaxes);
+
+        // As for a refund to the lender: the transaction validates the breakdown against the
+        // undone part, so it is built here, before anything is recorded.
+        if ($undone->isPositive()) {
+            LenderAdvanceTransactionFactory::forRefundToLender(
+                $this->aggregateRootId(),
+                $ending,
+                $undone,
+                $undoneTaxes,
+                $refundTransaction,
+                $endedAt,
+            );
+        }
+
+        $this->recordThat(
+            new LenderAdvanceEndedEarly(
+                $refundTransaction,
+                $clawbackTransaction,
+                $taken,
+                $undone,
+                $undoneTaxes,
+                $ending,
+                $reason,
+                $this->orderIds,
+                $endedAt,
+            ),
+        );
+    }
+
     public function producedTransactions(): VectorInterface
     {
         return new Vector($this->transactions);
@@ -266,6 +325,33 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
             $event->transactionId,
             $event->refundedAt,
         );
+    }
+
+    protected function applyLenderAdvanceEndedEarly(LenderAdvanceEndedEarly $event): void
+    {
+        $this->returned = $this->returned->plus($event->taken);
+        $this->remember($event->endingRef, 'early_ending', $event->taken);
+
+        if ($event->undone->isPositive()) {
+            $this->transactions[] = LenderAdvanceTransactionFactory::forRefundToLender(
+                $this->aggregateRootId(),
+                $event->endingRef,
+                $event->undone,
+                $event->undoneTaxes,
+                $event->refundTransactionId,
+                $event->endedAt,
+            );
+        }
+
+        if ($event->owedAgain()->isPositive()) {
+            $this->transactions[] = LenderAdvanceTransactionFactory::forClawback(
+                $this->aggregateRootId(),
+                $event->endingRef,
+                $event->owedAgain(),
+                $event->clawbackTransactionId,
+                $event->endedAt,
+            );
+        }
     }
 
     /**

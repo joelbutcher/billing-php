@@ -208,7 +208,7 @@ the same instant overwrite an earlier one.
 
 Classes live in `JoelButcher\Billing\Core\Financing\Event`. Recorded by the `Infra\Financing\LenderAdvance` aggregate,
 one stream per advance. See the [Lender finance guide](../guides/financing.md). Every amount is the
-lender's figure, and every reference must name the advance's lender. The two events that give money
+lender's figure, and every reference must name the advance's lender. The three events that give money
 back to the lender carry the advance's orders, so the saga reversing the allocation needs nothing else.
 
 | Name | Class | When it is recorded |
@@ -218,8 +218,9 @@ back to the lender carry the advance's orders, so the saga reversing the allocat
 | `billing.lender_advance.commission_clawback_recorded` | `LenderAdvanceCommissionClawbackRecorded` | `recordCommissionClawback()` records commission the lender takes back. Never more than the commission recorded. |
 | `billing.lender_advance.clawback_recorded` | `LenderAdvanceClawbackRecorded` | `recordClawback()` when the lender takes back part of the advance and the sale stands. |
 | `billing.lender_advance.refunded_to_lender` | `LenderAdvanceRefundedToLender` | `refundToLender()` when the sale is undone and the money goes back to the lender, with the tax you state. |
+| `billing.lender_advance.ended_early` | `LenderAdvanceEndedEarly` | `endEarly()` when the lender ends the agreement early and takes back one figure: the part that undoes the sale, with the tax you state, and the part the customer owes again. It carries both transaction ids and the `EndingReason`. |
 
-Clawbacks and refunds to the lender together never exceed the advance.
+Clawbacks, refunds to the lender and early endings together never exceed the advance.
 
 ## Settlement
 

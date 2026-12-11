@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Core\Financing;
 use Brick\Money\Money;
 use DomainException;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
+use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use Psl\Collection\VectorInterface;
@@ -25,8 +26,8 @@ use Psl\Str;
  * that lender's account.
  *
  * Two running totals are capped. Commission taken back can never exceed the commission
- * recorded. Money given back to the lender (clawbacks and refunds to the lender,
- * summed) can never exceed the advance.
+ * recorded. Money given back to the lender (clawbacks, refunds to the lender and early
+ * endings, summed) can never exceed the advance.
  *
  * A lender sends the same fact more than once, so a reference is used once. {@see self::isRepeat()}
  * tells an exact repeat, which is recorded once, from a reference reused for something else,
@@ -76,7 +77,7 @@ final class LenderAdvancePolicy
      * @param array<string, array{kind: non-empty-string, amount: Money}> $recorded
      *     every fact recorded on the advance so far, keyed by the id of its reference
      * @param non-empty-string $kind one of `advance`, `commission`, `commission_clawback`,
-     *     `clawback` or `refund_to_lender`
+     *     `clawback`, `refund_to_lender` or `early_ending`
      */
     public static function isRepeat(array $recorded, ExternalRef $ref, string $kind, Money $amount): bool
     {
@@ -148,6 +149,49 @@ final class LenderAdvancePolicy
             throw new DomainException(
                 "A {$noun} of {$amount} would give back more than the {$advance} advanced; {$returned} has gone back already.",
             );
+        }
+    }
+
+    /**
+     * The lender's figure for an early ending and the two parts it splits into: `$undone`, which
+     * undoes the sale, and `$owedAgain`, which the customer owes again. The lender states all
+     * three, so they are checked against each other rather than one being worked out: parts that
+     * do not add up are refused, never adjusted. Whether the advance can hold `$taken` is
+     * {@see self::assertReturn()}'s question.
+     */
+    public static function assertEarlyEnding(Money $taken, Money $undone, Money $owedAgain): void
+    {
+        if (!$taken->isPositive()) {
+            throw new DomainException('An early ending must take back a strictly positive amount.');
+        }
+
+        $currency = $taken->getCurrency();
+
+        if (!$undone->getCurrency()->is($currency) || !$owedAgain->getCurrency()->is($currency)) {
+            throw new DomainException("Both parts of an early ending must be in the lender's currency.");
+        }
+
+        if ($undone->isNegative() || $owedAgain->isNegative()) {
+            throw new DomainException('Neither part of an early ending can be negative.');
+        }
+
+        $parts = $undone->plus($owedAgain);
+
+        if (!$parts->isEqualTo($taken)) {
+            throw new DomainException("the parts add up to {$parts}, not the lender's {$taken}");
+        }
+    }
+
+    /**
+     * Tax relieved by an early ending sits inside its undone part. An ending that undoes none of
+     * the sale produces no refund to carry it, so tax stated on it would be dropped, not relieved.
+     *
+     * @param list<TaxTotal> $taxes
+     */
+    public static function assertTaxOnlyOnWhatIsUndone(Money $undone, array $taxes): void
+    {
+        if (!$undone->isPositive() && $taxes !== []) {
+            throw new DomainException('An early ending that undoes none of the sale has no tax to relieve.');
         }
     }
 

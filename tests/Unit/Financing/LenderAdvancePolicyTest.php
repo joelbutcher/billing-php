@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Tests\Unit\Financing;
 use Brick\Money\Money;
 use DomainException;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
+use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Financing\LenderAdvancePolicy;
@@ -308,6 +309,104 @@ final class LenderAdvancePolicyTest extends TestCase
             $ref,
             'refund to the lender',
         );
+    }
+
+    // --- An early ending ----------------------------------------------------------
+
+    #[Test]
+    public function partsThatAddUpToTheLendersFigureAreAccepted(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        LenderAdvancePolicy::assertEarlyEnding(self::gbp('500.00'), self::gbp('300.00'), self::gbp('200.00'));
+        LenderAdvancePolicy::assertEarlyEnding(self::gbp('500.00'), self::gbp('500.00'), self::gbp('0.00'));
+        LenderAdvancePolicy::assertEarlyEnding(self::gbp('500.00'), self::gbp('0.00'), self::gbp('500.00'));
+    }
+
+    #[Test]
+    public function partsThatDoNotAddUpAreRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('the parts add up to GBP 450.00, not the lender\'s GBP 500.00');
+
+        LenderAdvancePolicy::assertEarlyEnding(self::gbp('500.00'), self::gbp('300.00'), self::gbp('150.00'));
+    }
+
+    /**
+     * @return iterable<string, array{Money, Money, Money, non-empty-string}>
+     */
+    public static function malformedEarlyEndings(): iterable
+    {
+        yield 'nothing taken' => [
+            self::gbp('0.00'),
+            self::gbp('0.00'),
+            self::gbp('0.00'),
+            'An early ending must take back a strictly positive amount.',
+        ];
+        yield 'less than nothing taken' => [
+            self::gbp('-10.00'),
+            self::gbp('-10.00'),
+            self::gbp('0.00'),
+            'An early ending must take back a strictly positive amount.',
+        ];
+        yield 'an undone part in another currency' => [
+            self::gbp('500.00'),
+            Money::of('300.00', 'EUR'),
+            self::gbp('200.00'),
+            'Both parts of an early ending must be in the lender\'s currency.',
+        ];
+        yield 'an owed-again part in another currency' => [
+            self::gbp('500.00'),
+            self::gbp('300.00'),
+            Money::of('200.00', 'EUR'),
+            'Both parts of an early ending must be in the lender\'s currency.',
+        ];
+        yield 'a negative undone part' => [
+            self::gbp('500.00'),
+            self::gbp('-50.00'),
+            self::gbp('550.00'),
+            'Neither part of an early ending can be negative.',
+        ];
+        yield 'a negative owed-again part' => [
+            self::gbp('500.00'),
+            self::gbp('550.00'),
+            self::gbp('-50.00'),
+            'Neither part of an early ending can be negative.',
+        ];
+    }
+
+    /**
+     * @param non-empty-string $message
+     */
+    #[Test]
+    #[DataProvider('malformedEarlyEndings')]
+    public function aMalformedEarlyEndingIsRefused(Money $taken, Money $undone, Money $owedAgain, string $message): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage($message);
+
+        LenderAdvancePolicy::assertEarlyEnding($taken, $undone, $owedAgain);
+    }
+
+    #[Test]
+    public function taxCanBeStatedOnAnUndonePartOrNoneAtAll(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        LenderAdvancePolicy::assertTaxOnlyOnWhatIsUndone(self::gbp('300.00'), [new TaxTotal(
+            'VAT',
+            self::gbp('50.00'),
+        )]);
+        LenderAdvancePolicy::assertTaxOnlyOnWhatIsUndone(self::gbp('0.00'), []);
+    }
+
+    #[Test]
+    public function taxOnAnEndingThatUndoesNothingIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('An early ending that undoes none of the sale has no tax to relieve.');
+
+        LenderAdvancePolicy::assertTaxOnlyOnWhatIsUndone(self::gbp('0.00'), [new TaxTotal('VAT', self::gbp('50.00'))]);
     }
 
     // --- A fact recorded twice --------------------------------------------------

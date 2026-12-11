@@ -8,6 +8,7 @@ use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use DomainException;
 use InvalidArgumentException;
+use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceAggregateRoot;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
@@ -26,6 +27,7 @@ use JoelButcher\Billing\Core\Financing\Command\FundLenderAdvance;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceClawbackRecorded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionClawbackRecorded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceEndedEarly;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceFunded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceRefundedToLender;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
@@ -36,6 +38,7 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psl\Collection\Vector;
+use Psl\Vec;
 
 #[CoversNothing]
 final class LenderAdvanceTest extends TestCase
@@ -556,5 +559,230 @@ final class LenderAdvanceTest extends TestCase
                 Instant::of(4_000),
             ))
             ->thenFailsWith(DomainException::class, 'The clawback reference names other_lender');
+    }
+
+    // --- An early ending -------------------------------------------------------
+
+    /**
+     * @param list<TaxTotal> $taxes
+     */
+    private static function endedEarly(
+        string $taken,
+        string $undone,
+        array $taxes = [],
+        string $id = 'END-1',
+    ): LenderAdvanceEndedEarly {
+        return new LenderAdvanceEndedEarly(
+            TransactionId::fromString('txn-end-rtl'),
+            TransactionId::fromString('txn-end-clw'),
+            self::gbp($taken),
+            self::gbp($undone),
+            $taxes,
+            self::ref('early_ending', id: $id),
+            EndingReason::cancelled(),
+            self::orders(),
+            Instant::of(5_000),
+        );
+    }
+
+    /**
+     * @param list<TaxTotal> $taxes
+     *
+     * @return \Closure(LenderAdvance): void
+     */
+    private static function endEarly(
+        string $taken,
+        string $undone,
+        array $taxes = [],
+        string $provider = 'acme_lender',
+        string $id = 'END-1',
+    ): \Closure {
+        return static fn(LenderAdvance $advance) => $advance->endEarly(
+            TransactionId::fromString('txn-end-rtl'),
+            TransactionId::fromString('txn-end-clw'),
+            self::gbp($taken),
+            self::gbp($undone),
+            $taxes,
+            self::ref('early_ending', $provider, $id),
+            EndingReason::cancelled(),
+            Instant::of(5_000),
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function relieved(Transaction $transaction): array
+    {
+        $entry = new DefaultPostingPolicy()->post($transaction, new DefaultChartOfAccounts());
+
+        return Vec\map(
+            Vec\filter(
+                $entry->lines->toArray(),
+                static fn($line): bool => $line->isDebit() && $line->account->code === 'tax_liability:VAT',
+            ),
+            static fn($line): string => $line->amount->getAmount()->__toString(),
+        );
+    }
+
+    #[Test]
+    public function anEarlyEndingProducesARefundAndAClawback(): void
+    {
+        $vat = new TaxTotal('VAT', self::gbp('50.00'));
+
+        self::scenario()
+            ->given(self::funded())
+            ->when(self::endEarly('500.00', '300.00', [$vat]))
+            ->then(self::endedEarly('500.00', '300.00', [$vat]))
+            ->andState(static function (LenderAdvance $advance) use ($vat): void {
+                self::assertCount(3, $advance->producedTransactions());
+
+                $refund = self::single($advance, 1);
+                self::assertInstanceOf(RefundToLender::class, $refund->type);
+                self::assertTrue($refund->money->isEqualTo(self::gbp('300.00')));
+                self::assertSame([$vat], $refund->taxes);
+                self::assertSame(['50.00'], self::relieved($refund));
+                self::assertSame('txn-end-rtl', $refund->id->value);
+                self::assertSame('END-1', $refund->externalRef->id);
+
+                $clawback = self::single($advance, 2);
+                self::assertInstanceOf(AdvanceClawback::class, $clawback->type);
+                self::assertTrue($clawback->money->isEqualTo(self::gbp('200.00')));
+                self::assertSame([], $clawback->taxes);
+                self::assertSame('txn-end-clw', $clawback->id->value);
+                self::assertSame('END-1', $clawback->externalRef->id);
+            });
+    }
+
+    #[Test]
+    public function anEarlyEndingWithNothingOwedAgainProducesOnlyARefund(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(self::endEarly('500.00', '500.00'))
+            ->then(self::endedEarly('500.00', '500.00'))
+            ->andState(static function (LenderAdvance $advance): void {
+                self::assertCount(2, $advance->producedTransactions());
+                self::assertInstanceOf(RefundToLender::class, self::single($advance, 1)->type);
+                self::assertTrue(self::single($advance, 1)->money->isEqualTo(self::gbp('500.00')));
+            });
+    }
+
+    #[Test]
+    public function anEarlyEndingWithNothingUndoneProducesOnlyAClawback(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(self::endEarly('500.00', '0.00'))
+            ->then(self::endedEarly('500.00', '0.00'))
+            ->andState(static function (LenderAdvance $advance): void {
+                self::assertCount(2, $advance->producedTransactions());
+                self::assertInstanceOf(AdvanceClawback::class, self::single($advance, 1)->type);
+                self::assertTrue(self::single($advance, 1)->money->isEqualTo(self::gbp('500.00')));
+            });
+    }
+
+    #[Test]
+    public function anEarlyEndingIsCappedAtWhatRemains(): void
+    {
+        // The cap applies to the lender's whole figure, never to each part on its own.
+        $refunded = new LenderAdvanceRefundedToLender(
+            TransactionId::fromString('txn-rtl'),
+            self::gbp('600.00'),
+            [],
+            self::ref('refund'),
+            self::orders(),
+            Instant::of(3_600),
+        );
+
+        self::scenario()
+            ->given(self::funded(), $refunded)
+            ->when(self::endEarly('500.00', '300.00'))
+            ->thenFailsWith(DomainException::class, 'would give back more than the GBP 900.00 advanced');
+    }
+
+    #[Test]
+    public function anEarlyEndingCountsTowardsWhatHasGoneBack(): void
+    {
+        self::scenario()
+            ->given(self::funded(), self::endedEarly('500.00', '300.00'))
+            ->when(static fn(LenderAdvance $advance) => $advance->recordClawback(
+                TransactionId::fromString('txn-clw'),
+                self::gbp('400.01'),
+                self::ref('clawback'),
+                Instant::of(6_000),
+            ))
+            ->thenFailsWith(DomainException::class, 'GBP 500.00 has gone back already');
+    }
+
+    #[Test]
+    public function anEarlyEndingReferenceReusedIsARepeat(): void
+    {
+        self::scenario()
+            ->given(self::funded(), self::endedEarly('500.00', '300.00'))
+            ->when(self::endEarly('500.00', '300.00'))
+            ->thenNothingHappened()
+            ->andState(static function (LenderAdvance $advance): void {
+                self::assertCount(3, $advance->producedTransactions());
+            });
+    }
+
+    #[Test]
+    public function anEarlyEndingReferenceCannotBeReusedForAnotherKindOfFact(): void
+    {
+        self::scenario()
+            ->given(self::funded(), self::endedEarly('500.00', '300.00'))
+            ->when(static fn(LenderAdvance $advance) => $advance->recordClawback(
+                TransactionId::fromString('txn-clw'),
+                self::gbp('500.00'),
+                self::ref('clawback', id: 'END-1'),
+                Instant::of(6_000),
+            ))
+            ->thenFailsWith(DomainException::class, 'END-1 was already recorded as an early ending');
+    }
+
+    #[Test]
+    public function anEarlyEndingUnderAnotherLendersReferenceIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded(), self::endedEarly('500.00', '300.00'))
+            ->when(self::endEarly('500.00', '300.00', provider: 'other_lender'))
+            ->thenFailsWith(DomainException::class, "The lender's early ending reference names other_lender");
+    }
+
+    #[Test]
+    public function anEarlyEndingUndoingMoreThanTheLenderTookIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(self::endEarly('500.00', '500.01'))
+            ->thenFailsWith(DomainException::class, 'Neither part of an early ending can be negative.');
+    }
+
+    #[Test]
+    public function anEarlyEndingThatTakesNothingIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(self::endEarly('0.00', '0.00'))
+            ->thenFailsWith(DomainException::class, 'An early ending must take back a strictly positive amount.');
+    }
+
+    #[Test]
+    public function anEarlyEndingWithTaxButNothingUndoneIsRefused(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(self::endEarly('500.00', '0.00', [new TaxTotal('VAT', self::gbp('50.00'))]))
+            ->thenFailsWith(DomainException::class, 'undoes none of the sale has no tax to relieve');
+    }
+
+    #[Test]
+    public function anEarlyEndingWhoseTaxExceedsTheUndonePartIsRefusedBeforeAnythingIsRecorded(): void
+    {
+        self::scenario()
+            ->given(self::funded())
+            ->when(self::endEarly('500.00', '300.00', [new TaxTotal('VAT', self::gbp('300.01'))]))
+            ->thenFailsWith(InvalidArgumentException::class, 'cannot exceed its amount');
     }
 }

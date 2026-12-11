@@ -19,7 +19,8 @@ use Psl\Collection\VectorInterface;
  *
  * An advance has no lifecycle. It is the record of lender-stated money facts: the
  * advance itself, the commission the lender pays, commission it takes back, and money
- * that goes back to the lender as a clawback or a refund. Whatever agreement,
+ * that goes back to the lender as a clawback, a refund, or both at once when the agreement
+ * ends early. Whatever agreement,
  * approval, cooling-off or recourse terms sit behind those facts are yours; the advance
  * records the amounts you report and refuses any that its running totals cannot hold.
  *
@@ -30,9 +31,10 @@ use Psl\Collection\VectorInterface;
  * `DomainException` before anything is recorded.
  *
  * Two running totals bound what can be recorded. Commission taken back can never exceed
- * the commission recorded, and the clawbacks and refunds together can never
- * exceed the advance. Each fact yields one ledger {@see Transaction}, which
- * {@see self::producedTransactions()} returns.
+ * the commission recorded, and the clawbacks, refunds and early endings together can never
+ * exceed the advance. Each fact yields one ledger {@see Transaction}, except an early ending,
+ * which yields one for each part that is not zero; {@see self::producedTransactions()} returns
+ * them all.
  *
  * @extends AggregateRoot<LenderAdvanceId>
  */
@@ -88,6 +90,33 @@ interface LenderAdvanceAggregateRoot extends AggregateRoot
         array $taxes,
         ExternalRef $refund,
         Instant $refundedAt,
+    ): void;
+
+    /**
+     * Record that the lender ended the agreement early and took back `$taken` in one figure:
+     * `$undone` of it undoes the sale, as {@see self::refundToLender()} does, with `$undoneTaxes`
+     * inside it, and the rest is owed again by the customer, as after
+     * {@see self::recordClawback()}. It yields a `refund_to_lender` {@see Transaction}
+     * `$refundTransaction` for the undone part and an `advance_clawback` {@see Transaction}
+     * `$clawbackTransaction` for the part owed again, each only when that part is not zero.
+     *
+     * The part owed again is `$taken - $undone`, never passed separately, so the parts cannot
+     * disagree here; the command carries all three of the lender's figures and refuses a
+     * mismatch. `$reason` is yours to state and the core never acts on it. Refused when
+     * `$undone` is negative or more than `$taken`, when tax is stated with nothing undone, or
+     * when the total given back would exceed the advance.
+     *
+     * @param list<TaxTotal> $undoneTaxes
+     */
+    public function endEarly(
+        TransactionId $refundTransaction,
+        TransactionId $clawbackTransaction,
+        Money $taken,
+        Money $undone,
+        array $undoneTaxes,
+        ExternalRef $ending,
+        EndingReason $reason,
+        Instant $endedAt,
     ): void;
 
     /**

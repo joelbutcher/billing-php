@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Core\Process;
 use Brick\Money\Money;
 use EventSauce\EventSourcing\Message;
 use JoelButcher\Billing\Contracts\Allocation\AllocationId;
+use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Process\FactRequest;
 use JoelButcher\Billing\Contracts\Process\LenderAdvanceReturnState;
@@ -22,7 +23,10 @@ use JoelButcher\Billing\Core\Allocation\Command\ReverseAllocation;
 use JoelButcher\Billing\Core\Allocation\Event\AllocationReversed;
 use JoelButcher\Billing\Core\Financing\Event\AdvanceReturn;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceClawbackRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceEndedEarly;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceRefundedToLender;
+use JoelButcher\Billing\Core\Financing\Event\SplitsReturn;
+use JoelButcher\Billing\Core\Process\Notification\LenderAdvanceEndingReturned;
 use JoelButcher\Billing\Core\Process\Notification\LenderAdvanceReturned;
 use LogicException;
 use Psl\Type;
@@ -34,9 +38,10 @@ use function Superscript\Monads\Option\Some;
 
 /**
  * The saga that takes money going back to a lender out of the orders its advance paid for. On a
- * recorded clawback or refund to the lender it reverses that much of what the advance
- * allocated, across the orders in the advance's priority, and raises {@see LenderAdvanceReturned}
- * once every reversal of that return has been acknowledged.
+ * recorded clawback, refund to the lender or early ending it reverses that much of what the
+ * advance allocated, across the orders in the advance's priority, and raises
+ * {@see LenderAdvanceReturned} once every reversal of that return has been acknowledged, or
+ * {@see LenderAdvanceEndingReturned} for an early ending, which reports both of its parts.
  *
  * One instance per advance, scoped by the advance's id, so that two returns never plan against
  * the same money. The read side may not yet show a reversal already commanded, so each stream is
@@ -82,6 +87,7 @@ final class LenderAdvanceReturnProcess implements ProcessManager
         return [
             LenderAdvanceClawbackRecorded::class => MessageHeaders::CORRELATION_ID,
             LenderAdvanceRefundedToLender::class => MessageHeaders::CORRELATION_ID,
+            LenderAdvanceEndedEarly::class => MessageHeaders::CORRELATION_ID,
             AllocationReversed::class => MessageHeaders::CORRELATION_ID,
         ];
     }
@@ -227,7 +233,9 @@ final class LenderAdvanceReturnProcess implements ProcessManager
 
         // One exit for both paths. With nothing commanded nothing is awaited, so the return is
         // announced at once: the lender has taken money no allocation answers for, which an
-        // operator has to see, and the shortfall carries the whole return.
+        // operator has to see, and the shortfall carries the whole return. An early ending
+        // also keeps its split, which the announcement reports and nothing here decides on.
+        $splits = $return instanceof SplitsReturn ? $return : null;
         $planned = LenderAdvanceState::fresh()->moving(
             $advance,
             $return->transaction(),
@@ -237,6 +245,8 @@ final class LenderAdvanceReturnProcess implements ProcessManager
             $return->returnedAt(),
             $causation,
             $return->kind(),
+            $splits?->undone(),
+            $splits?->reason(),
         );
         $this->state = $this->state->planned($advance, $planned, $remaining);
         $this->announceIfSettled($planned);
@@ -299,6 +309,27 @@ final class LenderAdvanceReturnProcess implements ProcessManager
 
         // Every return has gone through `moving()`, which records all of these together, so they
         // are invariants here rather than possibilities to branch on.
+        if ($return->kind->unwrapOr(null) === AdvanceReturnKind::EarlyEnding) {
+            $returned = $return->claimed->expect('a resolved return knows what the lender took back');
+            $undone = $return->undone->expect('a resolved early ending knows what it undid');
+
+            $this->reaction = $this->reaction()->withNotification(
+                new LenderAdvanceEndingReturned(
+                    $return->advance->expect('a resolved return knows its advance'),
+                    $return->fact->expect('a resolved return knows its transaction'),
+                    $return->accountedOrders(),
+                    $returned,
+                    $undone,
+                    $returned->minus($undone),
+                    $return->commanded->expect('a resolved return knows what it reversed'),
+                    $return->movedAt->expect('a resolved return knows when it was recorded'),
+                    $return->reason->expect('a resolved early ending knows why it ended'),
+                ),
+            );
+
+            return;
+        }
+
         $this->reaction = $this->reaction()->withNotification(
             new LenderAdvanceReturned(
                 $return->advance->expect('a resolved return knows its advance'),

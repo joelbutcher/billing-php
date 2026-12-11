@@ -50,6 +50,7 @@ event and a ledger transaction:
 | The lender takes commission back | `RecordCommissionClawback` | `recordCommissionClawback()` | `billing.lender_advance.commission_clawback_recorded` | `commission_clawback` |
 | Part of the advance goes back to the lender and the sale stands | `RecordAdvanceClawback` | `recordClawback()` | `billing.lender_advance.clawback_recorded` | `advance_clawback` |
 | The sale is undone and the money goes back to the lender | `RefundAdvanceToLender` | `refundToLender()` | `billing.lender_advance.refunded_to_lender` | `refund_to_lender` |
+| The lender ends the agreement early and takes back one figure, part undoing the sale and part owed again | `EndLenderAdvanceEarly` | `endEarly()` | `billing.lender_advance.ended_early` | `refund_to_lender` for the undone part and `advance_clawback` for the part owed again, each only when it is not zero |
 
 The lender paying into your bank is not a fact on any one advance: a lender settles many advances in
 one transfer. Record it with `LenderSettlementTransactionFactory::forSettlement()`, which builds a
@@ -200,9 +201,23 @@ public function onWithdrawal(LenderEvent $event): ?AddressedCommand
 }
 ```
 
-Claim the lender's event id before anything acts on it, as for any webhook. The advance does not
-recognise a redelivered fact: a second `recordClawback()` for the same lender event is a second
-clawback.
+Claim the lender's event id before anything acts on it, as for any webhook. The advance also
+recognises a lender fact it has already recorded, by its reference:
+
+- **An exact repeat records nothing.** The same reference, for the same kind of fact and the same
+  amount, is the same fact arriving again, even under a new transaction id. The call returns and no
+  event is recorded.
+- **A reused reference is refused.** The same reference for another kind of fact, or for another
+  amount (an amount in another currency included), is a different fact claiming a used reference.
+- **Tax is not compared.** A refund to the lender repeated with another tax breakdown, but the same
+  reference and gross, counts as a repeat.
+- **Another lender's reference is refused first.** A reference naming another lender is refused
+  before the advance looks for a repeat, so a misrouted fact is never taken for one.
+
+A replay of `fund()` itself is guarded only by the stream. `fund()` starts a new advance, so it has no
+earlier facts to compare against, and under a new `LenderAdvanceId` a redelivered funding is a second
+advance. Derive the `LenderAdvanceId` from the lender's advance reference, so a redelivered funding names
+the stream that already exists, and have your event store refuse a second start of one stream.
 
 ## Mapping lender events onto the core
 
@@ -235,6 +250,20 @@ naming the orders that are no longer paid for by that much. Its `kind` says what
   `refunded` once both are given back. See [Ordering](ordering.md#refunded-state).
 
 Its `shortfall()` is any part of the return the advance no longer had allocated.
+
+An early ending raises `LenderAdvanceEndingReturned` instead, because one figure means both things at
+once. Add its `undone` to the orders' refunded totals, as for a refund to the lender, and treat its
+`owedAgain` as after a clawback. Its `reason` is the `EndingReason` you gave `endEarly()`:
+`cancelled`, `settled_early`, `defaulted`, or a lower_snake_case reason of your own. The core never acts
+on it.
+
+`EndLenderAdvanceEarly` carries all three of the lender's figures (`taken`, `undone`, `owedAgain`) and
+refuses parts that do not add up when you make it. `endEarly()` takes only `taken` and `undone`, so the
+parts cannot disagree inside the advance, and it caps `taken` as a whole at what is left of the
+advance. It takes two transaction ids; the refund one identifies the ending to the return saga even
+when nothing is undone. Both transactions of an ending carry the same `ExternalRef`, the ending's
+reference, so don't key your ledger's idempotency on the external reference alone: key it on the
+transaction id.
 
 A resume never prompts the customer. Whether they need another way to pay after a decline is your
 decision, so raise it yourself if you want one.
@@ -342,6 +371,8 @@ it was:
 | An amount in another currency than the advance | The running totals are in one currency |
 | A reference whose provider is not the advance's lender | The reference picks the `lender_clearing` account a posting reaches |
 | An advance that names no order, or one order twice | There would be nothing, or something twice, to pay |
+| A reference already recorded for another kind of fact | One reference is one lender fact |
+| A reference already recorded for another amount, or in another currency | One reference is one lender fact; an exact repeat records nothing instead |
 | Commission taken back beyond the commission recorded | The lender cannot take back more than it paid |
 | Clawbacks and refunds to the lender beyond the advance | An advance cannot give back more than it brought in |
 

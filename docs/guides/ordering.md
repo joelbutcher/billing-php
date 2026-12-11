@@ -354,6 +354,9 @@ allocation's total and call the order command that matches.
   notification, and `LenderAdvanceReturned` with `kind` `AdvanceReturnKind::Clawback`, tell you the
   reversals have landed. A partially refunded order falls back to `partially_paid` or `placed` here,
   because the chargeback took what it still held;
+- after a lender's **early ending** that leaves something owed again: `LenderAdvanceEndingReturned` with
+  a positive `owedAgain`. Count its `undone` into the refunded total first (see
+  [Refunded state](#refunded-state)), then run the handler;
 - after a **refund the provider reversed** has given its allocation back: `RefundReversalSettled`.
   Take the refund out of your refunded total first. A refunded or partially refunded order then moves to
   `paid`, or a refunded one to `partially_paid` if only part came back;
@@ -362,8 +365,9 @@ allocation's total and call the order command that matches.
 Do **not** run it on every `billing.allocation.reversed`. A refund reverses allocation too, and recomputing
 paid state at that point would move a paid order to `partially_paid`. The order would then refuse
 `markPartiallyRefunded()`, because refund states are reached only from `paid` or `completed`. Refunded
-state comes from the `RefundSettled` notification instead, and from `LenderAdvanceReturned` with `kind`
-`AdvanceReturnKind::RefundToLender` (see [Refunded state](#refunded-state)).
+state comes from the `RefundSettled` notification instead, from `LenderAdvanceReturned` with `kind`
+`AdvanceReturnKind::RefundToLender`, and from the `undone` of `LenderAdvanceEndingReturned` (see
+[Refunded state](#refunded-state)).
 
 **A refund of a partially paid order takes its funding back.** A refund is a cash movement, and reducing
 what is owed is a credit note's job. An order that was never paid in full has no refund state: when a
@@ -431,7 +435,13 @@ Refund state is driven by your handler too. Money is given back to the customer 
   back and its allocation has been reversed (see [the refunds guide](refunds.md));
 - a lender's advance refunded to the lender, through `LenderAdvanceReturned` with `kind`
   `AdvanceReturnKind::RefundToLender`. It names the orders, not a figure per order: what each order gave
-  back is `funded()`, less what its allocation still holds, less what you have already counted.
+  back is `funded()`, less what its allocation still holds, less what you have already counted;
+- the part of a lender's early ending that undid the sale, through `LenderAdvanceEndingReturned`. Its
+  `undone` goes to the refunded total, and a positive `owedAgain` means the customer owes that again, so
+  recompute paid state as after a clawback. Count `undone` first, while the order is still paid:
+  recomputing first would move it to `partially_paid`, and `markPartiallyRefunded()` would then refuse it.
+  `undone` is one figure for the whole ending, so when one advance pays several orders, splitting it
+  across them is yours.
 
 Keep a running refunded total per order, counting each refund once, and call, with that total:
 
@@ -456,7 +466,7 @@ allocation that came back as no longer refunded, so `refunded()` drops by that m
 as it was.
 
 ```php
-// on RefundSettled, or LenderAdvanceReturned with AdvanceReturnKind::RefundToLender
+// on RefundSettled, LenderAdvanceReturned with AdvanceReturnKind::RefundToLender, or the undone of LenderAdvanceEndingReturned
 if (in_array($order->state(), [OrderState::Placed, OrderState::PartiallyPaid], true)) {
     $recomputePaidState($order);   // a funding reversal: not counted as refunded
     return;

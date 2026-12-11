@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Tests\Unit\Financing;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
+use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
@@ -16,6 +17,7 @@ use JoelButcher\Billing\Core\Financing\Event\AdvanceReturn;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceClawbackRecorded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionClawbackRecorded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceEndedEarly;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceFunded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceRefundedToLender;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -31,6 +33,7 @@ use Psl\Collection\VectorInterface;
 #[CoversClass(LenderAdvanceCommissionClawbackRecorded::class)]
 #[CoversClass(LenderAdvanceClawbackRecorded::class)]
 #[CoversClass(LenderAdvanceRefundedToLender::class)]
+#[CoversClass(LenderAdvanceEndedEarly::class)]
 final class LenderAdvanceEventsTest extends TestCase
 {
     private static function ref(string $type): ExternalRef
@@ -190,6 +193,41 @@ final class LenderAdvanceEventsTest extends TestCase
                 'refunded_at' => ['second' => 1_750_000_000, 'nano' => 0],
             ],
         ];
+        yield 'early ending' => [
+            self::endedEarly('400.00', '250.00'),
+            [
+                'refund_transaction_id' => 'txn-end-rtl',
+                'clawback_transaction_id' => 'txn-end-clw',
+                'taken' => ['amount' => '400.00', 'currency' => 'GBP'],
+                'undone' => ['amount' => '250.00', 'currency' => 'GBP'],
+                'undone_taxes' => [['code' => 'VAT', 'amount' => ['amount' => '41.67', 'currency' => 'GBP']]],
+                'ending_ref' => ['provider' => 'acme_lender', 'type' => 'early_ending', 'id' => 'early_ending_1'],
+                'reason' => 'cancelled',
+                'order_ids' => ['order-1', 'order-2'],
+                'ended_at' => ['second' => 1_750_000_000, 'nano' => 0],
+            ],
+        ];
+    }
+
+    /**
+     * @param VectorInterface<OrderId>|null $orders
+     */
+    private static function endedEarly(
+        string $taken,
+        string $undone,
+        ?VectorInterface $orders = null,
+    ): LenderAdvanceEndedEarly {
+        return new LenderAdvanceEndedEarly(
+            TransactionId::fromString('txn-end-rtl'),
+            TransactionId::fromString('txn-end-clw'),
+            Money::of($taken, 'GBP'),
+            Money::of($undone, 'GBP'),
+            Money::of($undone, 'GBP')->isPositive() ? [new TaxTotal('VAT', Money::of('41.67', 'GBP'))] : [],
+            self::ref('early_ending'),
+            EndingReason::cancelled(),
+            $orders ?? self::orders(),
+            self::at(),
+        );
     }
 
     /**
@@ -202,14 +240,20 @@ final class LenderAdvanceEventsTest extends TestCase
         array $payload,
     ): void {
         self::assertSame($payload, $event->toPayload());
-        self::assertSame($payload['transaction_id'], $event->transaction()->value);
+        // An early ending is identified by its refund transaction, which it stores under its own key.
+        self::assertSame(
+            $payload['transaction_id'] ?? $payload['refund_transaction_id'] ?? null,
+            $event->transaction()->value,
+        );
         self::assertTrue($event->returned()->isEqualTo(Money::of('400.00', 'GBP')));
         self::assertSame(['order-1', 'order-2'], self::values($event->orders()));
         self::assertTrue($event->returnedAt()->isEqualTo(self::at()));
         self::assertSame(
-            $event instanceof LenderAdvanceClawbackRecorded
-                ? AdvanceReturnKind::Clawback
-                : AdvanceReturnKind::RefundToLender,
+            match (true) {
+                $event instanceof LenderAdvanceClawbackRecorded => AdvanceReturnKind::Clawback,
+                $event instanceof LenderAdvanceEndedEarly => AdvanceReturnKind::EarlyEnding,
+                default => AdvanceReturnKind::RefundToLender,
+            },
             $event->kind(),
         );
 
@@ -236,6 +280,7 @@ final class LenderAdvanceEventsTest extends TestCase
             ),
             new LenderAdvanceClawbackRecorded($id, $amount, self::ref('clawback'), $orders, self::at()),
             new LenderAdvanceRefundedToLender($id, $amount, [], self::ref('refund'), $orders, self::at()),
+            self::endedEarly('10.00', '0.00', $orders),
         ];
 
         $orders->add(OrderId::fromString('order-2'));
@@ -244,5 +289,28 @@ final class LenderAdvanceEventsTest extends TestCase
         foreach ($events as $event) {
             self::assertSame(['order-1'], self::values($event->orderIds));
         }
+    }
+
+    #[Test]
+    public function anEarlyEndingSplitsWhatTheLenderTookIntoTheUndoneSaleAndWhatIsOwedAgain(): void
+    {
+        $event = self::endedEarly('500.00', '300.00');
+
+        self::assertTrue($event->returned()->isEqualTo(Money::of('500.00', 'GBP')));
+        self::assertTrue($event->undone()->isEqualTo(Money::of('300.00', 'GBP')));
+        self::assertTrue($event->owedAgain()->isEqualTo(Money::of('200.00', 'GBP')));
+        self::assertTrue($event->reason()->equals(EndingReason::cancelled()));
+    }
+
+    #[Test]
+    public function anEarlyEndingIsIdentifiedByItsRefundTransactionEvenWhenNothingIsUndone(): void
+    {
+        // The return saga keys every return on its transaction. An early ending carries two, and
+        // the refund one is its identity whether or not a refund transaction is ever produced.
+        $event = self::endedEarly('500.00', '0.00');
+
+        self::assertSame('txn-end-rtl', $event->transaction()->value);
+        self::assertSame('txn-end-clw', $event->clawbackTransactionId->value);
+        self::assertTrue($event->owedAgain()->isEqualTo(Money::of('500.00', 'GBP')));
     }
 }

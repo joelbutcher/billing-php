@@ -222,6 +222,12 @@ duplicated class or a duplicated name. A new aggregate root also needs its id ty
 `TransactionTypeNames::default()` and pinned in `TransactionTypeWireNamesTest`. Encode every Brick
 value in a payload through `PayloadValues`.
 
+**Ship a saga only to keep facts consistent.** Add a process manager only when, without it, the core's own
+facts could contradict each other, such as an advance returned while the order's allocation still reads as
+paid. A business choice belongs to the consumer: whether a default undoes the sale, or whether to waive a
+balance. The consumer decides and issues a command. Policies are invariants and are not pluggable. When a
+flow needs a business decision, it takes it as a pre-resolved fact through a small interface.
+
 **Keep tenancy in headers.** `TenantId` never appears in aggregate state or an event payload.
 
 **Keep repositories narrow.** Repository contracts load and persist one stream. Do not add query

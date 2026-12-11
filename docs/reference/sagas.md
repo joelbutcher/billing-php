@@ -21,7 +21,7 @@ cannot drift from the code.
 | `chargeback` | `ChargebackProcess` | `Duration $evidenceWindow`, then optional `?PaymentCompensationState` | `billing.payment.initiated` for any payment that funds an order |
 | `direct_debit_collection` | `DirectDebitCollectionProcess` | `Duration $confirmationWindow`, then optional `?PaymentCollectionState` | `billing.payment.initiated` for a `mandate` payment that funds an order |
 | `lender_advance` | `LenderAdvanceProcess` | Optional `?LenderAdvanceState` only | `billing.lender_advance.funded` |
-| `lender_advance_return` | `LenderAdvanceReturnProcess` | Optional `?LenderAdvanceReturnState` only | `billing.lender_advance.clawback_recorded` or `.refunded_to_lender` |
+| `lender_advance_return` | `LenderAdvanceReturnProcess` | Optional `?LenderAdvanceReturnState` only | `billing.lender_advance.clawback_recorded`, `.refunded_to_lender` or `.ended_early` |
 | `order_settlement` | `OrderSettlementProcess` | `Duration $paymentWindow`, then optional `?OrderSettlementState` | `billing.order.placed` |
 | `refund_coordination` | `RefundProcess` | `Duration $gatewayWindow`, then optional `?RefundCoordinationState` | `billing.payment.initiated` for a payment that funds an order, or `billing.refund.requested` |
 | `settlement_reconciliation` | `SettlementReconciliationProcess` | Optional `?SettlementReconciliationState` only | `billing.settlement.report_ingested` |
@@ -328,13 +328,13 @@ delivered again.
 
 ## `lender_advance_return`: LenderAdvanceReturnProcess
 
-Takes money going back to a lender out of the orders its advance paid for: a clawback or a refund to
-the lender. One instance per advance, covering every return on it.
+Takes money going back to a lender out of the orders its advance paid for: a clawback, a refund to
+the lender or an early ending. One instance per advance, covering every return on it.
 
 - **State:** `LenderAdvanceReturnState`.
 - **Configuration:** none.
 - **Listens to:** `billing.lender_advance.clawback_recorded`, `billing.lender_advance.refunded_to_lender`,
-  `billing.allocation.reversed`.
+  `billing.lender_advance.ended_early`, `billing.allocation.reversed`.
 - **Routing:** a return is scoped by its advance's id; reversals go to every scope in the workflow.
 - **Facts:** `allocated_by_source` for the advance against each order the return names. The
   per-source bound stops a return from reversing the customer's own deposit.
@@ -349,7 +349,11 @@ the lender. One instance per advance, covering every return on it.
 - **Notifications:** `LenderAdvanceReturned` once every reversal is acknowledged, naming the orders
   that are no longer paid for and the return's `kind` (a clawback or a refund to the lender), which
   the state keeps in `LenderAdvanceState::$kind` while the reversals are in flight. When nothing was left allocated it is raised at once with no orders,
-  and its `shortfall()` carries the whole return.
+  and its `shortfall()` carries the whole return. An early ending raises `LenderAdvanceEndingReturned`
+  instead, with the lender's whole figure as `returned`, its `undone` and `owedAgain` parts, what was
+  `reversed` and the `reason`; the state keeps the split in `LenderAdvanceState::$undone` and
+  `$reason` while the reversals are in flight. The whole figure is reversed, as for any return: the
+  split says what it means for the orders, not how much comes off them.
 - **Completes:** never. The lender can take more back for as long as any of the advance is left,
   and the record of returns already planned is what makes redelivery safe.
 

@@ -17,6 +17,7 @@ final class AdvanceReturnKindTest extends TestCase
     {
         self::assertSame('clawback', AdvanceReturnKind::Clawback->value);
         self::assertSame('refund_to_lender', AdvanceReturnKind::RefundToLender->value);
-        self::assertCount(2, AdvanceReturnKind::cases());
+        self::assertSame('early_ending', AdvanceReturnKind::EarlyEnding->value);
+        self::assertCount(3, AdvanceReturnKind::cases());
     }
 }

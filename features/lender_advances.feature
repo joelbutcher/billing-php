@@ -66,6 +66,48 @@ Feature: Lender advances
     When the lender takes back "30.01" GBP of its commission on the advance
     Then the advance is refused because "cannot exceed the GBP 100.00 of commission recorded"
 
+  Scenario: A lender fact received twice under one reference is recorded once
+    The lender can send the same fact again, and a retry reaches the core with a new
+    transaction id, so the reference is what says it is the same fact.
+
+    Given lender "acme_lender" advances "900.00" GBP for order "order-1"
+    And the lender's clawback of "400.00" GBP under reference "CLW-1" is recorded
+    When the lender's clawback of "400.00" GBP under reference "CLW-1" is recorded again
+    Then the advance has produced 2 transactions
+
+  Scenario: A reference reused for a different figure is refused
+    Given lender "acme_lender" advances "900.00" GBP for order "order-1"
+    And the lender's clawback of "400.00" GBP under reference "CLW-1" is recorded
+    When the lender's clawback of "450.00" GBP under reference "CLW-1" is recorded again
+    Then the advance is refused because "CLW-1 was already recorded as GBP 400.00"
+    And the advance has produced 2 transactions
+
+  Scenario: A reference reused for a different kind of fact is refused
+    Given lender "acme_lender" advances "900.00" GBP for order "order-1"
+    And the lender's clawback of "400.00" GBP under reference "CLW-1" is recorded
+    When "400.00" GBP of the advance is refunded to the lender under reference "CLW-1"
+    Then the advance is refused because "CLW-1 was already recorded as a clawback"
+    And the advance has produced 2 transactions
+
+  Scenario: An early ending splits the lender's figure into the undone sale and what is owed again
+    The lender takes back one figure. The part that undoes the sale goes back as a refund
+    to the lender, relieving its tax, and the rest is clawed back, owed again by the customer.
+
+    Given lender "acme_lender" advances "900.00" GBP for order "order-1"
+    When the lender ends the agreement early, taking back "500.00" GBP under reference "END-1" because it was "cancelled":
+      | part       | amount | VAT   |
+      | undone     | 300.00 | 50.00 |
+      | owed again | 200.00 |       |
+    Then the advance has produced a "refund_to_lender" transaction of "300.00" GBP
+    And the refund to the lender relieves "50.00" GBP of "VAT"
+    And the advance has produced a "advance_clawback" transaction of "200.00" GBP
+
+  Scenario: An early ending whose parts do not add up to the lender's figure is refused
+    Given lender "acme_lender" advances "900.00" GBP for order "order-1"
+    When the lender ends the agreement early, taking back "500.00" GBP with "300.00" GBP undone and "150.00" GBP owed again
+    Then the advance is refused because "the parts add up to GBP 450.00, not the lender's GBP 500.00"
+    And the advance has produced 1 transaction
+
   Scenario: Paying the lender what the business owes clears the lender's balance
     Given lender "acme_lender" advances "900.00" GBP for order "order-1"
     And lender "acme_lender" settles "900.00" GBP into the bank under statement "STMT-2026-10"

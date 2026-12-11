@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Tests\Unit\Process;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
+use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
@@ -122,6 +123,44 @@ final class SagaStateHistoryTest extends TestCase
         self::assertTrue($state->awaiting('alloc-order-1')->isSome());
         self::assertTrue($state->awaiting('alloc-order-2')->isSome());
         self::assertFalse($state->isResolved());
+    }
+
+    #[Test]
+    public function aReturnStateWithoutUndoneReadsAsNone(): void
+    {
+        // A state stored before an early ending could be planned has none of its fields. Built
+        // from the nine arguments it always had, it must read as no early ending at all.
+        $state = new LenderAdvanceState(None(), None(), [], [], None(), None(), None(), None(), None());
+
+        self::assertTrue($state->undone->isNone());
+        self::assertTrue($state->reason->isNone());
+        self::assertTrue(LenderAdvanceState::fresh()->undone->isNone());
+        self::assertTrue(LenderAdvanceState::fresh()->reason->isNone());
+    }
+
+    #[Test]
+    public function anEarlyEndingsSplitSurvivesEveryStreamAccountingForItsMovement(): void
+    {
+        $state = LenderAdvanceState::fresh()
+            ->moving(
+                LenderAdvanceId::fromString('advance-1'),
+                TransactionId::fromString('txn-end-rtl'),
+                ['alloc-order-1' => self::movement('500.00', 'order-1')],
+                self::gbp('500.00'),
+                self::gbp('500.00'),
+                Instant::of(1_700_000_000),
+                undone: self::gbp('300.00'),
+                reason: EndingReason::settledEarly(),
+            )
+            ->account('alloc-order-1', static fn(PendingMovement $movement): PendingMovement => $movement->record(
+                EventId::fromString('evt-record'),
+                $movement->obligation,
+                self::gbp('500.00'),
+            ));
+
+        self::assertTrue($state->isResolved());
+        self::assertTrue($state->undone->unwrapOr(null)?->isEqualTo(self::gbp('300.00')));
+        self::assertTrue($state->reason->unwrapOr(null)?->equals(EndingReason::settledEarly()));
     }
 
     // ------------------------------------------------ RefundCoordinationState --

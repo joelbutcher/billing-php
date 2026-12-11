@@ -9,6 +9,7 @@ use Brick\Money\Money;
 use EventSauce\EventSourcing\Header;
 use EventSauce\EventSourcing\Message;
 use EventSauce\EventSourcing\Serialization\ConstructingMessageSerializer;
+use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
@@ -17,6 +18,7 @@ use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceClawbackRecorded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionClawbackRecorded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceCommissionRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceEndedEarly;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceFunded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceRefundedToLender;
 use JoelButcher\Billing\Infra\Shared\BillingClassNames;
@@ -103,6 +105,20 @@ final class LenderAdvanceEventSerializationTest extends TestCase
                 self::at(),
             ),
             'billing.lender_advance.refunded_to_lender',
+        ];
+        yield 'ended early' => [
+            new LenderAdvanceEndedEarly(
+                TransactionId::fromString('txn-end-rtl'),
+                TransactionId::fromString('txn-end-clw'),
+                Money::of('500.00', 'GBP'),
+                Money::of('300.00', 'GBP'),
+                [new TaxTotal('VAT', Money::of('50.00', 'GBP'))],
+                self::ref('early_ending'),
+                EndingReason::fromString('written_off_by_lender'),
+                self::orders(),
+                self::at(),
+            ),
+            'billing.lender_advance.ended_early',
         ];
     }
 

@@ -20,6 +20,7 @@ use JoelButcher\Billing\Contracts\CustomerBalance\CreditOrigin;
 use JoelButcher\Billing\Contracts\CustomerBalance\CreditSource;
 use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
 use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
+use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
@@ -87,6 +88,7 @@ use JoelButcher\Billing\Core\CustomerBalance\Command\ReleaseBalanceShortfall;
 use JoelButcher\Billing\Core\CustomerBalance\Command\RestoreChargebackRecovery;
 use JoelButcher\Billing\Core\CustomerBalance\Event\BalanceChargebackRecovered;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceClawbackRecorded;
+use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceEndedEarly;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceFunded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceRefundedToLender;
 use JoelButcher\Billing\Core\Ordering\Command\DraftOrder;
@@ -121,6 +123,7 @@ use JoelButcher\Billing\Core\Process\LenderAdvanceProcess;
 use JoelButcher\Billing\Core\Process\LenderAdvanceReturnProcess;
 use JoelButcher\Billing\Core\Process\Notification\DirectDebitConfirmationOverdue;
 use JoelButcher\Billing\Core\Process\Notification\FallbackPaymentMethodRequested;
+use JoelButcher\Billing\Core\Process\Notification\LenderAdvanceEndingReturned;
 use JoelButcher\Billing\Core\Process\Notification\LenderAdvanceReturned;
 use JoelButcher\Billing\Core\Process\Notification\PaymentChargedBack;
 use JoelButcher\Billing\Core\Process\Notification\PaymentDisputeClosed;
@@ -1364,6 +1367,27 @@ final class ProcessContext implements Context
         );
     }
 
+    #[When('the lender ends the agreement early, taking back :taken GBP of which :undone GBP undoes the sale')]
+    public function theLenderEndsTheAgreementEarly(string $taken, string $undone): void
+    {
+        $this->beginStep();
+        $this->deliver(
+            new LenderAdvanceEndedEarly(
+                TransactionId::fromString('txn-end-refund'),
+                TransactionId::fromString('txn-end-clawback'),
+                Money::of($taken, self::CURRENCY),
+                Money::of($undone, self::CURRENCY),
+                [],
+                new ExternalRef(Provider::fromString('acme_lender'), 'early_ending', 'END-1'),
+                EndingReason::cancelled(),
+                new Vector($this->advanceOrders),
+                Instant::of(self::PLACED_AT + (200 * 86_400)),
+            ),
+            self::advanceId(),
+            'evt-ended-early',
+        );
+    }
+
     // ------------------------------------------- Payment collection asserts --
 
     #[Then('the authorization window is cancelled')]
@@ -1444,6 +1468,18 @@ final class ProcessContext implements Context
 
         Assert::assertCount(1, $events);
         Assert::assertTrue($events[0]->reversed->isEqualTo(Money::of($amount, self::CURRENCY)));
+    }
+
+    #[Then('a business event says :undone GBP of the order was refunded and :owedAgain GBP is owed again')]
+    public function aBusinessEventSaysWhatWasRefundedAndWhatIsOwedAgain(string $undone, string $owedAgain): void
+    {
+        $events = $this->notificationsOfType(LenderAdvanceEndingReturned::class);
+
+        Assert::assertCount(1, $events);
+        Assert::assertSame([], $this->notificationsOfType(LenderAdvanceReturned::class));
+        Assert::assertNotEmpty($events[0]->orders, 'it must name the order whose reversal landed');
+        Assert::assertTrue($events[0]->undone->isEqualTo(Money::of($undone, self::CURRENCY)));
+        Assert::assertTrue($events[0]->owedAgain->isEqualTo(Money::of($owedAgain, self::CURRENCY)));
     }
 
     // -------------------------------------------------------------- Runner --

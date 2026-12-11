@@ -6,13 +6,16 @@ namespace JoelButcher\Billing\Tests\Unit\Financing;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
+use DomainException;
 use EventSauce\EventSourcing\AggregateRootId;
+use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Billing\Core\Financing\Command\EndLenderAdvanceEarly;
 use JoelButcher\Billing\Core\Financing\Command\FundLenderAdvance;
 use JoelButcher\Billing\Core\Financing\Command\RecordAdvanceClawback;
 use JoelButcher\Billing\Core\Financing\Command\RecordCommissionClawback;
@@ -29,6 +32,7 @@ use Psl\Collection\MutableVector;
 #[CoversClass(RecordCommissionClawback::class)]
 #[CoversClass(RecordAdvanceClawback::class)]
 #[CoversClass(RefundAdvanceToLender::class)]
+#[CoversClass(EndLenderAdvanceEarly::class)]
 final class LenderAdvanceCommandsTest extends TestCase
 {
     private static function ref(string $type): ExternalRef
@@ -103,5 +107,69 @@ final class LenderAdvanceCommandsTest extends TestCase
             self::assertTrue($command->amount->isEqualTo($amount));
             self::assertTrue($command->recordedAt->isEqualTo($at));
         }
+    }
+
+    private static function ending(string $taken, string $undone, string $owedAgain): EndLenderAdvanceEarly
+    {
+        return new EndLenderAdvanceEarly(
+            LenderAdvanceId::fromString('advance-1'),
+            TransactionId::fromString('txn-end-rtl'),
+            TransactionId::fromString('txn-end-clw'),
+            Money::of($taken, 'GBP'),
+            Money::of($undone, 'GBP'),
+            Money::of($owedAgain, 'GBP'),
+            [new TaxTotal('VAT', Money::of('50.00', 'GBP'))],
+            self::ref('early_ending'),
+            EndingReason::cancelled(),
+            Instant::of(3_000),
+        );
+    }
+
+    #[Test]
+    public function anEarlyEndingCarriesBothPartsOfTheLendersFigure(): void
+    {
+        $command = self::ending('500.00', '300.00', '200.00');
+
+        self::assertSame('advance-1', $command->advanceId->value);
+        self::assertSame('txn-end-rtl', $command->refundTransactionId->value);
+        self::assertSame('txn-end-clw', $command->clawbackTransactionId->value);
+        self::assertTrue($command->taken->isEqualTo(Money::of('500.00', 'GBP')));
+        self::assertTrue($command->undone->isEqualTo(Money::of('300.00', 'GBP')));
+        self::assertTrue($command->owedAgain->isEqualTo(Money::of('200.00', 'GBP')));
+        self::assertCount(1, $command->undoneTaxes);
+        self::assertTrue($command->ending->equals(self::ref('early_ending')));
+        self::assertTrue($command->reason->equals(EndingReason::cancelled()));
+        self::assertTrue($command->endedAt->isEqualTo(Instant::of(3_000)));
+    }
+
+    #[Test]
+    public function anEarlyEndingNamingOneTransactionForBothPartsIsRefusedWhenItIsMade(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage(
+            'An early ending needs two different transaction ids; txn-end was given for both.',
+        );
+
+        new EndLenderAdvanceEarly(
+            LenderAdvanceId::fromString('advance-1'),
+            TransactionId::fromString('txn-end'),
+            TransactionId::fromString('txn-end'),
+            Money::of('500.00', 'GBP'),
+            Money::of('300.00', 'GBP'),
+            Money::of('200.00', 'GBP'),
+            [],
+            self::ref('early_ending'),
+            EndingReason::cancelled(),
+            Instant::of(3_000),
+        );
+    }
+
+    #[Test]
+    public function anEarlyEndingWhosePartsDoNotAddUpIsRefusedWhenItIsMade(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('the parts add up to GBP 450.00, not the lender\'s GBP 500.00');
+
+        self::ending('500.00', '300.00', '150.00');
     }
 }

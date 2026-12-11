@@ -380,6 +380,14 @@ Feature: Process managers coordinate across contexts
     When the allocation confirms the reversal
     Then a lender return business event is raised for "200.00" GBP
 
+  Scenario: An early ending reverses the lender's whole figure and reports both of its parts
+    Given an order of "900.00" GBP awaiting payment
+    And the lender advances "900.00" GBP for that order
+    When the lender ends the agreement early, taking back "500.00" GBP of which "300.00" GBP undoes the sale
+    And the allocation confirms the reversal
+    Then the order's allocation has "500.00" GBP remaining
+    And a business event says "300.00" GBP of the order was refunded and "200.00" GBP is owed again
+
   Scenario: A dispute resolved in the merchant's favour puts the money back
     Given an order of "900.00" GBP awaiting payment
     And a card payment of "900.00" GBP captured for that order

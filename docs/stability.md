@@ -88,7 +88,12 @@ The phases the sagas keep are not written into a payload, but they are stored in
 values are permanent in the same way: `SettlementPhase`, `PaymentCollectionPhase`,
 `PaymentCompensationPhase`, `RefundOutcome` and `PrepaymentChargebackPhase` (`unstarted`, `watching`,
 `awaiting_balance`, `recovering`, `recovered`, `restoring`), and `AdvanceReturnKind` (`clawback`,
-`refund_to_lender`), which `LenderAdvanceState::$kind` keeps.
+`refund_to_lender`, `early_ending`), which `LenderAdvanceState::$kind` keeps.
+
+**Stored values.** `EndingReason` is not an enum, but its value is stored as `reason` in every
+`billing.lender_advance.ended_early` payload and in `LenderAdvanceState::$reason`. The three it ships
+are permanent: `cancelled`, `settled_early` and `defaulted`. A reason of your own is yours to keep
+stable.
 
 ### Saga state
 
@@ -106,7 +111,12 @@ can still finish after it. `LenderAdvanceState::$kind` is one: a return's kind c
 it is required, and a store backfills it from the event that started the return
 (`billing.lender_advance.clawback_recorded` is `clawback`, `billing.lender_advance.refunded_to_lender`
 is `refund_to_lender`; an advance's own state holds none). See
-[Serializing state](integration.md#serializing-state).
+[Serializing state](integration.md#serializing-state). `LenderAdvanceState::$undone` and `$reason` have
+defaults: state saved before them rebuilds with both as `None`, which is right for every return that
+is not an early ending. Your state mapper must persist both. A mapper that drops them restores an
+in-flight early ending with `undone` as `None`, and announcing that ending then fails. Native
+`unserialize()` of a state saved before the fields existed does not run the constructor, so it leaves
+them uninitialised rather than `None`: map the state instead, or backfill both as `None`.
 
 `OrderSettlementState::$shortfall` is a field with a default: state saved before it existed rebuilds as
 `None`. It holds a `ShortfallClaim`, whose fields (`balance`, `amount`, `recorded`, `settled`,

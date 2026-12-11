@@ -107,3 +107,23 @@ Feature: Lender advances
     When the lender ends the agreement early, taking back "500.00" GBP with "300.00" GBP undone and "150.00" GBP owed again
     Then the advance is refused because "the parts add up to GBP 450.00, not the lender's GBP 500.00"
     And the advance has produced 1 transaction
+
+  Scenario: Paying the lender what the business owes clears the lender's balance
+    Given lender "acme_lender" advances "900.00" GBP for order "order-1"
+    And lender "acme_lender" settles "900.00" GBP into the bank under statement "STMT-2026-10"
+    And "600.00" GBP more of the advance is refunded to the lender
+    Then the business owes lender "acme_lender" "600.00" GBP
+    When the business pays lender "acme_lender" "600.00" GBP under statement "STMT-2026-11"
+    Then the ledger has a "lender_payment" transaction of "600.00" GBP
+    And it posts "Dr lender_clearing:acme_lender / Cr bank:main"
+    And the business owes lender "acme_lender" "0.00" GBP
+
+  Scenario Outline: A lender statement is booked by which way its net went
+    When lender "acme_lender"'s statement "STMT-2026-11" nets to "<net>" GBP
+    Then <outcome>
+
+    Examples:
+      | net     | outcome                                                                    |
+      | 855.00  | the ledger has a "lender_settlement" transaction of "855.00" GBP           |
+      | -150.00 | the ledger has a "lender_payment" transaction of "150.00" GBP              |
+      | 0.00    | no transaction is recorded and the statement is flagged as netting to zero |

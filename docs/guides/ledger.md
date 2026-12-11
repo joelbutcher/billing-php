@@ -982,7 +982,7 @@ pieces each one uses:
 | `billing.refund.succeeded` | `Refund::producedTransaction()`, built by `RefundTransactionFactory` (`refund` or `refund_to_balance`) | `recordTransaction()` |
 | `billing.lender_advance.funded`, `.commission_recorded`, `.commission_clawback_recorded`, `.clawback_recorded`, `.refunded_to_lender` | `LenderAdvance::producedTransactions()`, built by `LenderAdvanceTransactionFactory` | `recordTransaction()` |
 | `billing.lender_advance.ended_early` | `LenderAdvance::producedTransactions()`, built by `LenderAdvanceTransactionFactory`: both a `refund_to_lender` for the undone part and an `advance_clawback` for the part owed again, each only when it is not zero | `recordTransaction()`, once for each |
-| a lender's transfer reaching your bank | `LenderSettlementTransactionFactory::forSettlement()` (`lender_settlement`) | `recordTransaction()` |
+| a lender's transfer reaching your bank, or you paying a lender | `LenderSettlementTransactionFactory::forSettlement()` (`lender_settlement`) or `forPayment()` (`lender_payment`); `LenderStatementNet` chooses by the sign of a statement's net | `recordTransaction()` |
 | `billing.settlement.fee_recorded`, `billing.settlement.payout_recorded` | the event's `transaction` property (or `Settlement::recordedTransactions()`) | `recordTransaction()` |
 | `billing.balance.credited` | a `Transaction` typed by `CreditSource::toLedgerTransactionType()` | `recordTransaction()` |
 | `billing.balance.applied_to_order` | a `BalanceDebit` transaction | `recordTransaction()` |

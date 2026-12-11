@@ -65,3 +65,26 @@ Feature: Lender advances
     Then the advance has produced a "commission_clawback" transaction of "70.00" GBP
     When the lender takes back "30.01" GBP of its commission on the advance
     Then the advance is refused because "cannot exceed the GBP 100.00 of commission recorded"
+
+  Scenario: A lender fact received twice under one reference is recorded once
+    The lender can send the same fact again, and a retry reaches the core with a new
+    transaction id, so the reference is what says it is the same fact.
+
+    Given lender "acme_lender" advances "900.00" GBP for order "order-1"
+    And the lender's clawback of "400.00" GBP under reference "CLW-1" is recorded
+    When the lender's clawback of "400.00" GBP under reference "CLW-1" is recorded again
+    Then the advance has produced 2 transactions
+
+  Scenario: A reference reused for a different figure is refused
+    Given lender "acme_lender" advances "900.00" GBP for order "order-1"
+    And the lender's clawback of "400.00" GBP under reference "CLW-1" is recorded
+    When the lender's clawback of "450.00" GBP under reference "CLW-1" is recorded again
+    Then the advance is refused because "CLW-1 was already recorded as GBP 400.00"
+    And the advance has produced 2 transactions
+
+  Scenario: A reference reused for a different kind of fact is refused
+    Given lender "acme_lender" advances "900.00" GBP for order "order-1"
+    And the lender's clawback of "400.00" GBP under reference "CLW-1" is recorded
+    When "400.00" GBP of the advance is refunded to the lender under reference "CLW-1"
+    Then the advance is refused because "CLW-1 was already recorded as a clawback"
+    And the advance has produced 2 transactions

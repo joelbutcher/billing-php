@@ -309,4 +309,105 @@ final class LenderAdvancePolicyTest extends TestCase
             'refund to the lender',
         );
     }
+
+    // --- A fact recorded twice --------------------------------------------------
+
+    /**
+     * @return array<string, array{kind: non-empty-string, amount: Money}>
+     */
+    private static function recordedClawback(): array
+    {
+        return ['CLW-1' => ['kind' => 'clawback', 'amount' => self::gbp('400.00')]];
+    }
+
+    private static function clw(): ExternalRef
+    {
+        return new ExternalRef(self::lender(), 'advance_clawback', 'CLW-1');
+    }
+
+    #[Test]
+    public function anUnusedReferenceIsNotARepeat(): void
+    {
+        self::assertFalse(LenderAdvancePolicy::isRepeat([], self::clw(), 'clawback', self::gbp('400.00')));
+        self::assertFalse(LenderAdvancePolicy::isRepeat(
+            [],
+            new ExternalRef(self::lender(), 'advance_clawback', 'CLW-2'),
+            'clawback',
+            self::gbp('400.00'),
+        ));
+    }
+
+    #[Test]
+    public function theSameFactAgainIsARepeat(): void
+    {
+        self::assertTrue(LenderAdvancePolicy::isRepeat(
+            self::recordedClawback(),
+            self::clw(),
+            'clawback',
+            self::gbp('400.00'),
+        ));
+    }
+
+    #[Test]
+    public function aReferenceReusedForAnotherAmountIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('CLW-1 was already recorded as GBP 400.00');
+
+        LenderAdvancePolicy::isRepeat(self::recordedClawback(), self::clw(), 'clawback', self::gbp('450.00'));
+    }
+
+    #[Test]
+    public function aReferenceReusedForAnotherKindIsRefused(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('CLW-1 was already recorded as a clawback');
+
+        LenderAdvancePolicy::isRepeat(self::recordedClawback(), self::clw(), 'refund_to_lender', self::gbp('400.00'));
+    }
+
+    #[Test]
+    public function aReferenceReusedForAnotherKindAndAmountIsRefusedAsAnotherKind(): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('CLW-1 was already recorded as a clawback');
+
+        LenderAdvancePolicy::isRepeat(self::recordedClawback(), self::clw(), 'commission', self::gbp('1.00'));
+    }
+
+    /**
+     * @return iterable<string, array{non-empty-string, non-empty-string}>
+     */
+    public static function namedKinds(): iterable
+    {
+        yield 'a vowel takes an' => ['advance', 'CLW-1 was already recorded as an advance.'];
+        yield 'only the first letter decides' => [
+            'early_ending',
+            'CLW-1 was already recorded as an early ending.',
+        ];
+        yield 'a consonant takes a' => ['clawback', 'CLW-1 was already recorded as a clawback.'];
+        yield 'an underscore reads as a space' => [
+            'commission_clawback',
+            'CLW-1 was already recorded as a commission clawback.',
+        ];
+    }
+
+    /**
+     * @param non-empty-string $kind
+     * @param non-empty-string $message
+     */
+    #[Test]
+    #[DataProvider('namedKinds')]
+    public function theRefusalNamesTheEarlierKindInPlainWords(string $kind, string $message): void
+    {
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage($message);
+
+        LenderAdvancePolicy::isRepeat(
+            ['CLW-1' => ['kind' => $kind, 'amount' => self::gbp('400.00')]],
+            self::clw(),
+            'refund_to_lender',
+            self::gbp('400.00'),
+        );
+    }
 }

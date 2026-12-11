@@ -55,6 +55,14 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
     private array $transactions = [];
 
     /**
+     * Every fact recorded so far, by the id of its reference, so a lender fact received twice
+     * is recorded once and a reused reference is refused.
+     *
+     * @var array<string, array{kind: non-empty-string, amount: Money}>
+     */
+    private array $references = [];
+
+    /**
      * Open an advance from the lender's payment. The policy runs before `new self(...)`, so a
      * refused advance leaves no instance and no buffered event behind it.
      */
@@ -83,6 +91,10 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
         ExternalRef $commission,
         Instant $recordedAt,
     ): void {
+        if (LenderAdvancePolicy::isRepeat($this->references, $commission, 'commission', $amount)) {
+            return;
+        }
+
         LenderAdvancePolicy::assertCommission($this->lender, $this->amount, $amount, $commission);
 
         $this->recordThat(new LenderAdvanceCommissionRecorded($transactionId, $amount, $commission, $recordedAt));
@@ -94,6 +106,10 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
         ExternalRef $clawback,
         Instant $recordedAt,
     ): void {
+        if (LenderAdvancePolicy::isRepeat($this->references, $clawback, 'commission_clawback', $amount)) {
+            return;
+        }
+
         LenderAdvancePolicy::assertCommissionClawback(
             $this->lender,
             $this->amount,
@@ -112,6 +128,10 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
         ExternalRef $clawback,
         Instant $recordedAt,
     ): void {
+        if (LenderAdvancePolicy::isRepeat($this->references, $clawback, 'clawback', $amount)) {
+            return;
+        }
+
         LenderAdvancePolicy::assertReturn(
             $this->lender,
             $this->amount,
@@ -133,6 +153,10 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
         ExternalRef $refund,
         Instant $refundedAt,
     ): void {
+        if (LenderAdvancePolicy::isRepeat($this->references, $refund, 'refund_to_lender', $gross)) {
+            return;
+        }
+
         LenderAdvancePolicy::assertReturn(
             $this->lender,
             $this->amount,
@@ -173,6 +197,7 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
         $this->commission = $zero;
         $this->commissionClawedBack = $zero;
         $this->returned = $zero;
+        $this->remember($event->advanceRef, 'advance', $event->amount);
         $this->transactions[] = LenderAdvanceTransactionFactory::forAdvance(
             $this->aggregateRootId(),
             $event->advanceRef,
@@ -185,6 +210,7 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
     protected function applyLenderAdvanceCommissionRecorded(LenderAdvanceCommissionRecorded $event): void
     {
         $this->commission = $this->commission->plus($event->amount);
+        $this->remember($event->commissionRef, 'commission', $event->amount);
         $this->transactions[] = LenderAdvanceTransactionFactory::forCommission(
             $this->aggregateRootId(),
             $event->commissionRef,
@@ -197,6 +223,7 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
     protected function applyLenderAdvanceCommissionClawbackRecorded(LenderAdvanceCommissionClawbackRecorded $event): void
     {
         $this->commissionClawedBack = $this->commissionClawedBack->plus($event->amount);
+        $this->remember($event->clawbackRef, 'commission_clawback', $event->amount);
         $this->transactions[] = LenderAdvanceTransactionFactory::forCommissionClawback(
             $this->aggregateRootId(),
             $event->clawbackRef,
@@ -209,6 +236,7 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
     protected function applyLenderAdvanceClawbackRecorded(LenderAdvanceClawbackRecorded $event): void
     {
         $this->returned = $this->returned->plus($event->amount);
+        $this->remember($event->clawbackRef, 'clawback', $event->amount);
         $this->transactions[] = LenderAdvanceTransactionFactory::forClawback(
             $this->aggregateRootId(),
             $event->clawbackRef,
@@ -221,6 +249,7 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
     protected function applyLenderAdvanceRefundedToLender(LenderAdvanceRefundedToLender $event): void
     {
         $this->returned = $this->returned->plus($event->gross);
+        $this->remember($event->refundRef, 'refund_to_lender', $event->gross);
         $this->transactions[] = LenderAdvanceTransactionFactory::forRefundToLender(
             $this->aggregateRootId(),
             $event->refundRef,
@@ -229,5 +258,13 @@ final class LenderAdvance implements LenderAdvanceAggregateRoot
             $event->transactionId,
             $event->refundedAt,
         );
+    }
+
+    /**
+     * @param non-empty-string $kind
+     */
+    private function remember(ExternalRef $ref, string $kind, Money $amount): void
+    {
+        $this->references[$ref->id] = ['kind' => $kind, 'amount' => $amount];
     }
 }

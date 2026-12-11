@@ -84,6 +84,24 @@ final class LenderAdvancesContext implements Context
         );
     }
 
+    #[Given("the lender's clawback of :amount GBP under reference :ref is recorded")]
+    public function theLendersClawbackIsRecordedUnderAReference(string $amount, string $ref): void
+    {
+        $this->clawBack($amount, $ref);
+    }
+
+    #[When("the lender's clawback of :amount GBP under reference :ref is recorded again")]
+    public function theLendersClawbackIsRecordedAgain(string $amount, string $ref): void
+    {
+        $this->clawBack($amount, $ref);
+    }
+
+    #[When(':amount GBP of the advance is refunded to the lender under reference :ref')]
+    public function theAdvanceIsRefundedUnderAReference(string $amount, string $ref): void
+    {
+        $this->refund($amount, [], $ref);
+    }
+
     #[When(':amount GBP of the advance, :tax GBP of it :code, is refunded to the lender')]
     public function theAdvanceIsRefundedToTheLender(string $amount, string $tax, string $code): void
     {
@@ -225,10 +243,23 @@ final class LenderAdvancesContext implements Context
         $this->release();
     }
 
+    private function clawBack(string $amount, string $ref): void
+    {
+        $this->handle(
+            new RecordAdvanceClawback(
+                self::advanceId(),
+                $this->nextTransactionId(),
+                self::gbp($amount),
+                $this->ref('advance_clawback', $ref),
+                $this->nextInstant(),
+            ),
+        );
+    }
+
     /**
      * @param list<TaxTotal> $taxes
      */
-    private function refund(string $amount, array $taxes): void
+    private function refund(string $amount, array $taxes, ?string $ref = null): void
     {
         $this->handle(
             new RefundAdvanceToLender(
@@ -236,7 +267,7 @@ final class LenderAdvancesContext implements Context
                 $this->nextTransactionId(),
                 self::gbp($amount),
                 $taxes,
-                $this->ref('refund_to_lender'),
+                $this->ref('refund_to_lender', $ref),
                 $this->nextInstant(),
             ),
         );
@@ -308,9 +339,9 @@ final class LenderAdvancesContext implements Context
         return LenderAdvanceId::fromString(self::ADVANCE);
     }
 
-    private function ref(string $type): ExternalRef
+    private function ref(string $type, ?string $id = null): ExternalRef
     {
-        return new ExternalRef(Provider::fromString(self::LENDER), $type, "{$type}_{$this->sequence}");
+        return new ExternalRef(Provider::fromString(self::LENDER), $type, $id ?? "{$type}_{$this->sequence}");
     }
 
     private static function gbp(string $amount): Money

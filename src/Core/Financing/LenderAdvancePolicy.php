@@ -11,6 +11,7 @@ use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use Psl\Collection\VectorInterface;
 use Psl\Iter;
+use Psl\Str;
 
 /**
  * Checks every money fact recorded on a lender advance. Each method returns when the fact
@@ -26,6 +27,10 @@ use Psl\Iter;
  * Two running totals are capped. Commission taken back can never exceed the commission
  * recorded. Money given back to the lender (clawbacks and refunds to the lender,
  * summed) can never exceed the advance.
+ *
+ * A lender sends the same fact more than once, so a reference is used once. {@see self::isRepeat()}
+ * tells an exact repeat, which is recorded once, from a reference reused for something else,
+ * which is refused.
  */
 final class LenderAdvancePolicy
 {
@@ -57,6 +62,42 @@ final class LenderAdvancePolicy
         }
 
         self::assertNamesTheLender($lender, $advance, 'advance');
+    }
+
+    /**
+     * Whether this fact has already been recorded under its reference.
+     *
+     * The same lender fact can arrive again with a new transaction id, and recording it a
+     * second time would count it twice. A reference that names the same kind of fact for the
+     * same amount is the same fact: it returns `true`, and the caller records nothing. A
+     * reference already used for another kind of fact, or for another amount, is a different
+     * fact claiming a used reference, so it is refused rather than guessed at.
+     *
+     * @param array<string, array{kind: non-empty-string, amount: Money}> $recorded
+     *     every fact recorded on the advance so far, keyed by the id of its reference
+     * @param non-empty-string $kind one of `advance`, `commission`, `commission_clawback`,
+     *     `clawback` or `refund_to_lender`
+     */
+    public static function isRepeat(array $recorded, ExternalRef $ref, string $kind, Money $amount): bool
+    {
+        $earlier = $recorded[$ref->id] ?? null;
+
+        if ($earlier === null) {
+            return false;
+        }
+
+        if ($earlier['kind'] !== $kind) {
+            $name = Str\replace($earlier['kind'], '_', ' ');
+            $article = Iter\contains(['a', 'e', 'i', 'o', 'u'], Str\slice($name, 0, 1)) ? 'an' : 'a';
+
+            throw new DomainException("{$ref->id} was already recorded as {$article} {$name}.");
+        }
+
+        if (!$earlier['amount']->isEqualTo($amount)) {
+            throw new DomainException("{$ref->id} was already recorded as {$earlier['amount']}.");
+        }
+
+        return true;
     }
 
     public static function assertCommission(Provider $lender, Money $advance, Money $amount, ExternalRef $ref): void

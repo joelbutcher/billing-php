@@ -242,7 +242,7 @@ One row per lender event. "Allocation effect" is what happens to the orders the 
 | Default, without recourse | The lender absorbs it | none | none | None; the order stays paid |
 | Arrears | The lender's to collect | none | none | None |
 | Early settlement | The lender takes commission back | `recordCommissionClawback()` (`RecordCommissionClawback`) | `commission_clawback` | None; the order stays paid |
-| Lender statement and payout | Record the money that reached your bank | `LenderSettlementTransactionFactory::forSettlement()` | `lender_settlement` | None |
+| Lender statement and payout | Record the money that reached your bank, or that you paid the lender | `LenderSettlementTransactionFactory::forSettlement()` or `forPayment()`; `LenderStatementNet` chooses by the net's sign | `lender_settlement` or `lender_payment` | None |
 
 Once a return's reversals have landed, `LenderAdvanceReturnProcess` raises `LenderAdvanceReturned`,
 naming the orders that are no longer paid for by that much. Its `kind` says what that means for them:
@@ -358,6 +358,13 @@ what the lender still owes you overall. It goes negative when you owe the lender
 in the same way `gateway_clearing` does after a refund. Reconciling the lender's statement line by line
 is yours.
 
+A negative `lender_clearing:{lender}` is cleared with `LenderSettlementTransactionFactory::forPayment()`,
+which builds a `lender_payment`: the same arguments, the amount positive, posting
+`Dr lender_clearing:{lender} / Cr bank:{bank}`. When a statement's net can run either way, give it to
+`LenderStatementNet::of()`. A positive net becomes a `lender_settlement`, a negative net a `lender_payment`
+for the figure unsigned, and a net of exactly zero records nothing: `transaction()` is none and
+`nettedToZero()` is true.
+
 ## Agents introducing a lender
 
 An agent that collects money for a principal and introduces a customer to a lender uses the same calls,
@@ -375,7 +382,8 @@ with three points to watch on the agency chart (see [Agency](ledger.md#agency)):
   on the agency chart `revenue` is `fee_income`, so it would come out of the agent's fee.
 - **Settlement lands on the routed basis.** On the segregated chart the `lender_settlement` bank leg
   lands in the account of the basis your `HoldingBasisRouting` gives the lender, for example with
-  `BasisPerProvider` routing `acme_lender`. Route the lender's money to one basis for its whole life.
+  `BasisPerProvider` routing `acme_lender`. A `lender_payment` routes the same way, its bank leg coming
+  out of that basis through `payoutBank()`. Route the lender's money to one basis for its whole life.
 
 ## What it refuses
 

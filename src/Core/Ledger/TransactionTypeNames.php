@@ -26,6 +26,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Fee;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\FeeReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\GoodwillCredit;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderAdvance;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderPayment;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderSettlement;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Payout;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PayoutReversal;
@@ -217,6 +218,7 @@ final class TransactionTypeNames
             new CommissionClawback(),
             new PriceReduction(),
             new RefundReversal(),
+            new LenderPayment(),
             new ShortfallWaiver(),
         );
     }

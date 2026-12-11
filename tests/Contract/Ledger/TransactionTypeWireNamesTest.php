@@ -24,6 +24,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Fee;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\FeeReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\GoodwillCredit;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderAdvance;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderPayment;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderSettlement;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Payout;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PayoutReversal;
@@ -97,6 +98,7 @@ final class TransactionTypeWireNamesTest extends TestCase
         yield 'principal_tax_remittance' => ['principal_tax_remittance', new PrincipalTaxRemittance()];
         yield 'write_off_reversal' => ['write_off_reversal', new WriteOffReversal()];
         yield 'lender_settlement' => ['lender_settlement', new LenderSettlement()];
+        yield 'lender_payment' => ['lender_payment', new LenderPayment()];
         yield 'refund_to_lender' => ['refund_to_lender', new RefundToLender()];
         yield 'commission_clawback' => ['commission_clawback', new CommissionClawback()];
         yield 'price_reduction' => ['price_reduction', new PriceReduction()];

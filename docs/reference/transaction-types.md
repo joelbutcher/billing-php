@@ -136,6 +136,7 @@ deliberately excluded, because the tax on them is still owed.
 | `write_off_reversal` | `WriteOffReversal` | Reverse | Dr `accounts_receivable` / Cr `bad_debt` | `ChargebackRecoveryTransactionFactory::forRestoredWriteOff()`, when a written-off top-up chargeback's dispute is won |
 | `principal_tax_remittance` | `PrincipalTaxRemittance` | Forward | Dr `principal_tax_creditor:{provider}` / Cr `bank:{bank}`; agency chart only | `RemittanceTransactionFactory::forPassedThroughTax()` |
 | `lender_settlement` | `LenderSettlement` | Forward | Dr `bank:{bank}` / Cr `lender_clearing:{provider}` | `LenderSettlementTransactionFactory::forSettlement()`, when a lender pays into the bank |
+| `lender_payment` | `LenderPayment` | Forward | Dr `lender_clearing:{provider}` / Cr `bank:{bank}` | `LenderSettlementTransactionFactory::forPayment()`, when you pay a lender what you owe it; `LenderStatementNet` picks between this and `lender_settlement` by the sign of a statement's net |
 | `refund_to_lender` | `RefundToLender` | Forward | Dr `refunds` / Cr `lender_clearing:{provider}`; may carry tax | `LenderAdvanceTransactionFactory::forRefundToLender()`, through `refundToLender()`, when a supply a lender paid for is undone and the money goes back to the lender |
 | `commission_clawback` | `CommissionClawback` | Forward | Dr `commission_income:{provider}` / Cr `lender_clearing:{provider}` | `LenderAdvanceTransactionFactory::forCommissionClawback()`, through `recordCommissionClawback()`, when a lender takes back commission it paid |
 | `shortfall_waiver` | `ShortfallWaiver` | Forward | Dr `waivers` / Cr `accounts_receivable` | `ShortfallWaiverTransactionFactory::forWaiver()`, when the business chooses not to collect what an order still owes; allocate it with `FundingSourceRef::waiver()` so the order reads as paid |
@@ -149,8 +150,9 @@ a bad-debt ratio stays a measure of collection. Neither relieves tax: the sale s
 owed. When to waive is yours to decide; the core only records it.
 
 **Lender money nets in `lender_clearing:{provider}`.** An advance and commission are what the
-lender owes you; a `lender_settlement` is the lender paying it into the bank; an `advance_clawback`,
-`refund_to_lender` or `commission_clawback` is money you owe back. The account may go
+lender owes you; a `lender_settlement` is the lender paying it into the bank, and a `lender_payment`
+is you paying the lender; an `advance_clawback`, `refund_to_lender` or `commission_clawback` is money
+you owe back. The account may go
 negative when you owe the lender more than it owes you. The core does not match a settlement to
 the advances it covers. Use `refund_to_lender` when the sale itself is undone (it relieves the
 tax you give it), and `advance_clawback` when the sale stands and part of the advance goes back.

@@ -304,6 +304,13 @@ what the lender still owes you overall. It goes negative when you owe the lender
 in the same way `gateway_clearing` does after a refund. Reconciling the lender's statement line by line
 is yours.
 
+A negative `lender_clearing:{lender}` is cleared with `LenderSettlementTransactionFactory::forPayment()`,
+which builds a `lender_payment`: the same arguments, the amount positive, posting
+`Dr lender_clearing:{lender} / Cr bank:{bank}`. When a statement's net can run either way, give it to
+`LenderStatementNet::of()`. A positive net becomes a `lender_settlement`, a negative net a `lender_payment`
+for the figure unsigned, and a net of exactly zero records nothing: `transaction()` is none and
+`nettedToZero()` is true.
+
 ## Agents introducing a lender
 
 An agent that collects money for a principal and introduces a customer to a lender uses the same calls,

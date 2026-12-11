@@ -31,6 +31,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Fee;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\FeeReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\GoodwillCredit;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderAdvance;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderPayment;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Payout;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PayoutReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PriceReduction;
@@ -94,6 +95,7 @@ final class DefaultPostingPolicyTest extends TestCase
             'lender_clearing:acme_lender',
             'accounts_receivable',
         ];
+        yield 'lender payment' => [new LenderPayment(), self::LENDER, 'lender_clearing:acme_lender', 'bank:default'];
         yield 'refund' => [new Refund(), self::PROVIDER, 'refunds', 'gateway_clearing:stripe'];
         yield 'refund reversal' => [new RefundReversal(), self::PROVIDER, 'gateway_clearing:stripe', 'refunds'];
         yield 'chargeback' => [new Chargeback(), self::PROVIDER, 'chargebacks', 'gateway_clearing:stripe'];

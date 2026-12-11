@@ -24,6 +24,9 @@ use JoelButcher\Billing\Core\Financing\Command\RefundAdvanceToLender;
 use JoelButcher\Billing\Core\Financing\LenderAdvanceEventNames;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\DefaultPostingPolicy;
+use JoelButcher\Billing\Core\Ledger\LenderSettlementTransactionFactory;
+use JoelButcher\Billing\Core\Ledger\LenderStatementNet;
+use JoelButcher\Billing\Core\Ledger\SingleBank;
 use JoelButcher\Billing\Infra\Financing\LenderAdvance;
 use PHPUnit\Framework\Assert;
 use Psl\Collection\Vector;
@@ -51,6 +54,16 @@ final class LenderAdvancesContext implements Context
 
     /** @var list<non-empty-string> */
     private array $recordedEventNames = [];
+
+    /**
+     * What the business and a lender moved outside any one advance: settlements, payments and a
+     * statement's net. Kept apart from the advance's own transactions, as a consumer keeps them.
+     *
+     * @var list<Transaction>
+     */
+    private array $lenderTransactions = [];
+
+    private ?LenderStatementNet $statement = null;
 
     private int $sequence = 0;
 
@@ -200,6 +213,119 @@ final class LenderAdvancesContext implements Context
     public function theAdvanceRecords(string $eventName): void
     {
         Assert::assertContains($eventName, $this->recordedEventNames);
+    }
+
+    #[Given('lender :lender settles :amount GBP into the bank under statement :statement')]
+    public function theLenderSettlesIntoTheBank(string $lender, string $amount, string $statement): void
+    {
+        $this->lenderTransactions[] = LenderSettlementTransactionFactory::forSettlement(
+            $this->nextTransactionId(),
+            Provider::fromString($lender),
+            self::gbp($amount),
+            $statement,
+            $this->nextInstant(),
+        );
+    }
+
+    #[When('the business pays lender :lender :amount GBP under statement :statement')]
+    public function theBusinessPaysTheLender(string $lender, string $amount, string $statement): void
+    {
+        $this->lenderTransactions[] = LenderSettlementTransactionFactory::forPayment(
+            $this->nextTransactionId(),
+            Provider::fromString($lender),
+            self::gbp($amount),
+            $statement,
+            $this->nextInstant(),
+        );
+    }
+
+    #[When("lender :lender's statement :statement nets to :net GBP")]
+    public function theStatementNetsTo(string $lender, string $statement, string $net): void
+    {
+        $this->statement = LenderStatementNet::of(
+            $this->nextTransactionId(),
+            Provider::fromString($lender),
+            self::gbp($net),
+            $statement,
+            $this->nextInstant(),
+        );
+
+        if ($this->statement->transaction()->isSome()) {
+            $this->lenderTransactions[] = $this->statement
+                ->transaction()
+                ->expect('a non-zero net records a transaction');
+        }
+    }
+
+    #[Then('the business owes lender :lender :amount GBP')]
+    public function theBusinessOwesTheLender(string $lender, string $amount): void
+    {
+        $owed = self::gbp('0.00');
+        $account = "lender_clearing:{$lender}";
+
+        foreach ([...$this->transactions(), ...$this->lenderTransactions] as $transaction) {
+            $entry = self::policy()->post($transaction, new DefaultChartOfAccounts());
+
+            foreach ($entry->lines as $line) {
+                if ($line->account->code !== $account) {
+                    continue;
+                }
+
+                $owed = $line->isCredit() ? $owed->plus($line->amount) : $owed->minus($line->amount);
+            }
+        }
+
+        Assert::assertTrue(
+            $owed->isEqualTo(self::gbp($amount)),
+            "The business owes the lender {$owed}, not {$amount} GBP.",
+        );
+    }
+
+    #[Then('the ledger has a :type transaction of :amount GBP')]
+    public function theLedgerHasALenderTransaction(string $type, string $amount): void
+    {
+        $last = $this->lenderTransactions[Iter\count($this->lenderTransactions) - 1] ?? null;
+
+        Assert::assertInstanceOf(Transaction::class, $last, 'No lender transaction was recorded.');
+        Assert::assertSame($type, $last->type->wireName());
+        Assert::assertTrue(
+            $last->money->isEqualTo(self::gbp($amount)),
+            "Expected {$amount} GBP, recorded {$last->money}.",
+        );
+    }
+
+    #[Then('it posts :posting')]
+    public function itPosts(string $posting): void
+    {
+        $last = $this->lenderTransactions[Iter\count($this->lenderTransactions) - 1] ?? null;
+
+        Assert::assertInstanceOf(Transaction::class, $last, 'No lender transaction was recorded.');
+
+        $entry = self::policy()->post($last, new DefaultChartOfAccounts());
+        $debits = Vec\map(
+            Vec\filter($entry->lines->toArray(), static fn($line): bool => $line->isDebit()),
+            static fn($line): string => "Dr {$line->account->code}",
+        );
+        $credits = Vec\map(
+            Vec\filter($entry->lines->toArray(), static fn($line): bool => $line->isCredit()),
+            static fn($line): string => "Cr {$line->account->code}",
+        );
+
+        Assert::assertSame($posting, Str\join([...$debits, ...$credits], ' / '));
+    }
+
+    #[Then('no transaction is recorded and the statement is flagged as netting to zero')]
+    public function noTransactionIsRecordedForAZeroNet(): void
+    {
+        Assert::assertNotNull($this->statement, 'No statement was netted.');
+        Assert::assertTrue($this->statement->transaction()->isNone());
+        Assert::assertTrue($this->statement->nettedToZero());
+        Assert::assertSame([], $this->lenderTransactions);
+    }
+
+    private static function policy(): DefaultPostingPolicy
+    {
+        return new DefaultPostingPolicy(new SingleBank('main'));
     }
 
     private function fund(string $lender, string $amount, string $order, string $provider): void

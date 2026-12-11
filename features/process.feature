@@ -388,6 +388,37 @@ Feature: Process managers coordinate across contexts
     Then the order's allocation has "500.00" GBP remaining
     And a business event says "300.00" GBP of the order was refunded and "200.00" GBP is owed again
 
+  # The 799.50 that allocation still shows after the waiver is the refunded part, not money owed.
+  Scenario: A default undoes part of the sale and the business waives what is still owed
+    The lender takes back its figure. Part of the sale is undone and the rest is owed again.
+    Whether to collect that rest is the business's decision, so the saga only reports it;
+    here the business waives it.
+
+    Given an order of "900.00" GBP awaiting payment
+    And a captured payment of "100.00" GBP is allocated to the order
+    And the lender advances "800.00" GBP for that order
+    When the lender ends the agreement early because it "defaulted", taking back "800.00" GBP under reference "DEF-1", of which "799.50" GBP undoes the sale
+    And the allocation confirms the reversal
+    Then the order's allocation has "800.00" GBP remaining
+    And a business event says the ending was "defaulted", "799.50" GBP of the order was refunded and "0.50" GBP is owed again
+    When the business waives the "0.50" GBP shortfall on the order
+    Then the waiver is booked as a "shortfall_waiver" transaction of "0.50" GBP
+    And the waiver is booked as "Dr waivers / Cr accounts_receivable"
+    And the order's allocation has "799.50" GBP remaining
+
+  Scenario: A shortfall the business chooses not to collect is waived, not written off
+    A waiver is a decision, so it posts to waivers and not to bad_debt. It closes what the
+    order owes after the lender's clawback, so the order's allocation reads as complete.
+
+    Given an order of "900.00" GBP awaiting payment
+    And the lender advances "900.00" GBP for that order
+    When the lender claws back "200.00" GBP
+    And the allocation confirms the reversal
+    And the business waives the "200.00" GBP shortfall on the order
+    Then the waiver is booked as a "shortfall_waiver" transaction of "200.00" GBP
+    And the waiver is booked as "Dr waivers / Cr accounts_receivable"
+    And the order's allocation has "0.00" GBP remaining
+
   Scenario: A dispute resolved in the merchant's favour puts the money back
     Given an order of "900.00" GBP awaiting payment
     And a card payment of "900.00" GBP captured for that order

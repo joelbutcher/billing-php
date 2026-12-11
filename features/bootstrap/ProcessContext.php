@@ -22,6 +22,7 @@ use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
 use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
 use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
+use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
@@ -91,6 +92,10 @@ use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceClawbackRecorded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceEndedEarly;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceFunded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceRefundedToLender;
+use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
+use JoelButcher\Billing\Core\Ledger\DefaultPostingPolicy;
+use JoelButcher\Billing\Core\Ledger\ShortfallWaiverTransactionFactory;
+use JoelButcher\Billing\Core\Ledger\SingleBank;
 use JoelButcher\Billing\Core\Ordering\Command\DraftOrder;
 use JoelButcher\Billing\Core\Ordering\Command\ExpireOrder;
 use JoelButcher\Billing\Core\Ordering\Command\SetPaymentDeadline;
@@ -148,6 +153,7 @@ use JoelButcher\Billing\Testing\InMemory\InMemoryProcessStateStore;
 use PHPUnit\Framework\Assert;
 use Psl\Collection\Vector;
 use Psl\Iter;
+use Psl\Str;
 use Psl\Str\Byte;
 use Psl\Type;
 use Psl\Vec;
@@ -242,6 +248,9 @@ final class ProcessContext implements Context
     private array $allocatedPerSource = [];
 
     private InMemoryProcessStateStore $store;
+
+    /** The `shortfall_waiver` the business booked beside the allocation that closed the order's obligation. */
+    private ?Transaction $waiver = null;
 
     /** @var list<ScheduleDeadline> */
     private array $armed = [];
@@ -1370,6 +1379,50 @@ final class ProcessContext implements Context
     #[When('the lender ends the agreement early, taking back :taken GBP of which :undone GBP undoes the sale')]
     public function theLenderEndsTheAgreementEarly(string $taken, string $undone): void
     {
+        $this->endEarly('END-1', 'cancelled', $taken, $undone);
+    }
+
+    #[When(
+        'the lender ends the agreement early because it :reason, taking back :taken GBP under reference :reference, of which :undone GBP undoes the sale',
+    )]
+    public function theLenderEndsTheAgreementEarlyForAReason(
+        string $reason,
+        string $taken,
+        string $reference,
+        string $undone,
+    ): void {
+        $this->endEarly($reference, $reason, $taken, $undone);
+    }
+
+    /**
+     * The business decides not to collect what the order still owes. The consumer's handler does
+     * two things for one decision, both under the one reference: close the obligation through
+     * the allocation, and book the `shortfall_waiver` the ledger will carry.
+     */
+    #[When('the business waives the :amount GBP shortfall on the order')]
+    public function theBusinessWaivesTheShortfall(string $amount): void
+    {
+        $this->beginStep();
+
+        $money = Money::of($amount, self::CURRENCY);
+        $reference = 'WVR-1';
+
+        $this->allocations['order-1']->allocate(
+            FundingSourceRef::waiver($reference),
+            $money,
+            FundingCapacity::exactly($money),
+        );
+        $this->waiver = ShortfallWaiverTransactionFactory::forWaiver(
+            TransactionId::fromString('txn-waiver'),
+            OrderId::fromString('order-1'),
+            $money,
+            $reference,
+            Instant::of(self::PLACED_AT + (201 * 86_400)),
+        );
+    }
+
+    private function endEarly(string $reference, string $reason, string $taken, string $undone): void
+    {
         $this->beginStep();
         $this->deliver(
             new LenderAdvanceEndedEarly(
@@ -1378,8 +1431,8 @@ final class ProcessContext implements Context
                 Money::of($taken, self::CURRENCY),
                 Money::of($undone, self::CURRENCY),
                 [],
-                new ExternalRef(Provider::fromString('acme_lender'), 'early_ending', 'END-1'),
-                EndingReason::cancelled(),
+                new ExternalRef(Provider::fromString('acme_lender'), 'early_ending', $reference),
+                EndingReason::fromString($reason),
                 new Vector($this->advanceOrders),
                 Instant::of(self::PLACED_AT + (200 * 86_400)),
             ),
@@ -1480,6 +1533,51 @@ final class ProcessContext implements Context
         Assert::assertNotEmpty($events[0]->orders, 'it must name the order whose reversal landed');
         Assert::assertTrue($events[0]->undone->isEqualTo(Money::of($undone, self::CURRENCY)));
         Assert::assertTrue($events[0]->owedAgain->isEqualTo(Money::of($owedAgain, self::CURRENCY)));
+    }
+
+    #[Then('the waiver is booked as a :type transaction of :amount GBP')]
+    public function theWaiverIsBookedAs(string $type, string $amount): void
+    {
+        $waiver = $this->waiver ?? throw new RuntimeException('No waiver was booked.');
+
+        Assert::assertSame($type, $waiver->type->wireName());
+        Assert::assertSame(
+            (string) Money::of($amount, self::CURRENCY),
+            (string) $waiver->money,
+            "Booked {$waiver->money}.",
+        );
+    }
+
+    #[Then('the waiver is booked as :posting')]
+    public function theWaiverIsBookedAsPosting(string $posting): void
+    {
+        $waiver = $this->waiver ?? throw new RuntimeException('No waiver was booked.');
+        $entry = new DefaultPostingPolicy(new SingleBank('main'))->post($waiver, new DefaultChartOfAccounts());
+        $debits = Vec\map(
+            Vec\filter($entry->lines->toArray(), static fn($line): bool => $line->isDebit()),
+            static fn($line): string => "Dr {$line->account->code}",
+        );
+        $credits = Vec\map(
+            Vec\filter($entry->lines->toArray(), static fn($line): bool => $line->isCredit()),
+            static fn($line): string => "Cr {$line->account->code}",
+        );
+
+        Assert::assertSame($posting, Str\join([...$debits, ...$credits], ' / '));
+    }
+
+    #[Then(
+        'a business event says the ending was :reason, :undone GBP of the order was refunded and :owedAgain GBP is owed again',
+    )]
+    public function aBusinessEventSaysWhyTheEndingHappenedAndWhatIsOwedAgain(
+        string $reason,
+        string $undone,
+        string $owedAgain,
+    ): void {
+        $this->aBusinessEventSaysWhatWasRefundedAndWhatIsOwedAgain($undone, $owedAgain);
+
+        $events = $this->notificationsOfType(LenderAdvanceEndingReturned::class);
+
+        Assert::assertSame($reason, $events[0]->reason->value);
     }
 
     // -------------------------------------------------------------- Runner --

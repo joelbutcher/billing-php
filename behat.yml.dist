@@ -1,0 +1,32 @@
+default:
+  gherkin:
+    filters:
+      # Scenarios tagged @gap describe behaviour the core does not have yet. They are
+      # expected to fail, so the default run leaves them out; `composer test:gaps` runs them.
+      tags: '~@gap'
+  suites:
+    billing_platform:
+      paths:
+        - '%paths.base%/features'
+      contexts:
+        - FeatureContext
+        - OrderingContext
+        - LedgerContext
+        - PaymentsContext
+        - RefundsContext
+        - AllocationContext
+        - CustomerBalanceContext
+        - SettlementContext
+        - LenderAdvancesContext
+        - ProcessContext
+        - SaasSubscriptionsContext
+        - ConsumerSubscriptionsContext
+        - MeteredUsageContext
+        - MarketplaceInvoicingContext
+  formatters:
+    progress: true
+
+gaps:
+  gherkin:
+    filters:
+      tags: '@gap'

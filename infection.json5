@@ -1,0 +1,25 @@
+{
+    "$schema": "https://raw.githubusercontent.com/infection/infection/0.29.0/resources/schema.json",
+    "source": {
+        "directories": [
+            "src/Contracts",
+            "src/Core"
+        ],
+    },
+    "tmpDir": "build/infection-tmp",
+    "timeout": 10,
+    "minMsi": 100,
+    "minCoveredMsi": 100,
+    "logs": {
+        "text": "build/infection.log",
+        "summary": "build/infection-summary.log",
+        "summaryJson": "build/infection-summary.json"
+    },
+    "mutators": {
+        "@default": true
+    },
+    "phpUnit": {
+        "configDir": ".",
+        "customPath": "vendor/bin/phpunit"
+    }
+}

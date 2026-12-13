@@ -17,4 +17,5 @@ enum ProvenanceType: string
     case CustomerBalance = 'customer_balance';
     case Manual = 'manual';
     case LenderAdvance = 'lender_advance';
+    case LenderStatement = 'lender_statement';
 }

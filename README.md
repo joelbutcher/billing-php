@@ -162,7 +162,7 @@ ledger in about ten minutes, with no framework and no database.
 | **Allocation** | `Allocation` | Which funding source paid which obligation, down to the line where that matters. Records any overpayment and reverses by compensation. |
 | **CustomerBalance** | `CustomerBalance` | Stored customer credit, spent on orders or paid back through the gateway, plus a mirror of any balance the provider holds and a check that catches drift between them. |
 | **Ledger** | `Ledger` | The double-entry journal. Every entry must balance in each currency or it is refused. |
-| **Financing** | `LenderAdvance` | Money a third-party lender pays for one or more orders: the advance, commission, and money going back as a clawback or a refund to the lender. |
+| **Financing** | `LenderAdvance`, `LenderStatement` | Money a third-party lender pays for one or more orders: the advance, commission, and money going back as a clawback or a refund to the lender. A lender's statement is checked line by line against those facts, and its net booked. |
 | **Settlement** | `Settlement` | A provider's payout report matched against known transactions, with each mismatch recorded as a typed discrepancy. |
 | **Process** | *(nine process managers)* | Sagas that coordinate the contexts above. They decide what should happen next and leave carrying it out to you. |
 

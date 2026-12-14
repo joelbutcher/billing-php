@@ -23,7 +23,10 @@ use JoelButcher\Billing\Contracts\Shared\Provider;
  * normally settles many advances in one transfer, net of the commission it takes
  * back and the refunds you owe it, so the amount is not checked against any one
  * advance: the lender's clearing account carries the difference until the next
- * settlement. Reconciling the lender's statement line by line is yours.
+ * settlement. To reconcile the lender's statement line by line, ingest it as a
+ * LenderStatement ({@see \JoelButcher\Billing\Contracts\Financing\LenderStatementAggregateRoot}),
+ * which builds the statement's net transaction itself, so don't build a second one here
+ * for the same statement.
  *
  * Pass the lender's own reference for the transfer as `$statementReference`. It
  * becomes the external reference, so the receipt can be matched to the bank line,

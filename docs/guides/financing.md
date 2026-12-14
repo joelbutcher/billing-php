@@ -424,7 +424,7 @@ foreach ($report->lines as $line) {
 // 3. One stream per lender and statement, so a redelivered statement meets the stream that exists.
 $statementId = LenderStatementId::fromString('stmt:' . $lender->value . ':' . $report->reference);
 
-// 4. Ingest. The net's transaction id is derived too, so a redelivery would book the same net.
+// 4. Ingest. The net's transaction id is derived too, so a retried booking names the same transaction.
 $statement = LenderStatement::ingest(new IngestLenderStatement(
     statementId: $statementId,
     report: $report,
@@ -432,30 +432,33 @@ $statement = LenderStatement::ingest(new IngestLenderStatement(
     facts: LenderStatementFacts::of(...$known),
 ));
 
-$statements->persist($statement);   // your LenderStatementRepository
+$statements->persist($statement);   // your LenderStatementRepository; a redelivery fails here, before booking
 
-// 5. Book the net, if the statement had one.
+// 5. Book the net, if the statement had one. Better still, from a billing.lender_statement.net_recorded
+//    subscriber, so a crash between persist and this line cannot leave the net unposted.
 $statement->recordedTransaction()->inspect(
     fn($net) => $ledger->recordTransaction($net, $policies->post($net, $chart)),
 );
 ```
 
 `ingest()` reconciles before it records anything. It then records, in this order,
-`billing.lender_statement.ingested`; a `.line_matched` for each line whose reference a fact you handed in
-carries; a `.discrepancy_detected` for each disagreement; and either `.net_recorded` or `.netted_to_zero`. After that
+`billing.lender_statement.ingested`; a `.line_matched` for each line whose figure agrees with the facts you
+handed in under its reference; a `.discrepancy_detected` for each disagreement; and either `.net_recorded` or `.netted_to_zero`. After that
 the statement is read-only: `matchedLines()`, `discrepancies()`, `isReconciled()`, `recordedTransaction()`
 and `nettedToZero()` report what happened. `isReconciled()` is true only when there are no discrepancies,
 so check it, not `matchedLines()`, to know whether the statement agreed.
 
 **How a line is matched.**
 
-- **By lender and reference id.** Every fact you hand in must be the statement lender's, so a line is
-  matched on its reference id alone. The reference `type` is not compared: it is how you labelled the
-  fact, and the lender's file need not repeat it.
-- **Then by the signed amount.** A line whose reference a fact carries counts as matched, and is also
-  flagged as an `amount_mismatch` when its amount is not the sum of the facts under that id, signed from the
-  business's side: `lender_advance` and `commission` positive; `advance_clawback`,
-  `commission_clawback` and `refund_to_lender` negative.
+- **By lender and reference id.** Every fact you hand in must be the statement lender's, so a line's
+  facts are found by its reference id alone. The reference `type` is not compared: it is how you labelled
+  the fact, and the lender's file need not repeat it.
+- **Then by the signed amount.** A line is matched only when its amount equals the sum of the facts under
+  that id, signed from the business's side: `lender_advance` and `commission` positive;
+  `advance_clawback`, `commission_clawback` and `refund_to_lender` negative. A line whose reference a fact
+  carries but whose figure differs is flagged as an `amount_mismatch` and is not matched, so each line is
+  exactly one of matched, `unmatched_line` or `amount_mismatch`. (Settlement differs on purpose: its
+  mismatched line still owes its fee fact, so it counts as matched there.)
 - **Two facts under one reference id are summed.** An early ending records a refund to the lender and an
   advance clawback under one reference, and the lender states one figure for it. The statement's lines
   are compared with that sum, so if two unrelated advances share a reference id, they are summed into one
@@ -486,15 +489,18 @@ statement's id, so the ledger entry traces back to the stream. `of()` is unchang
 provenance, for a net you book by hand.
 
 **Wiring is not a discrepancy.** Hand in only the statement lender's facts, in the statement's currency,
-and only lender advance types (`lender_advance`, `commission`, `advance_clawback`, `commission_clawback`
-and `refund_to_lender`). A fact of another lender, another currency or another type is refused with
-`InvalidArgumentException` before anything is recorded, because matching it by reference id could settle
-a line it has nothing to do with.
+only lender advance types (`lender_advance`, `commission`, `advance_clawback`, `commission_clawback`
+and `refund_to_lender`), and each transaction once. Anything else is refused with
+`InvalidArgumentException` before anything is recorded; see [What it refuses](#what-it-refuses) for why
+each one is.
 
 **Booking once is the event store's job.** The aggregate does not remember statements. Deriving the id from
 the lender and the statement's reference means a redelivered statement starts a stream that already
-exists, and your event store's version check refuses it. Claim the delivery before acting on it, as for
-any webhook.
+exists, and your event store's version check refuses it at `persist()`, before you book anything, so
+nothing is booked again. The hazard is the other way round: a crash between `persist()` and booking
+leaves the net recorded on the statement but never posted, and a redelivery cannot repair it because it
+is refused. Book the net from a `billing.lender_statement.net_recorded` subscriber, or retry the booking
+idempotently by the net's derived transaction id.
 
 Your policy decides what a discrepancy means. A mismatch can be the lender's error, a fact you have not
 yet recorded or a fee you have not modelled. Subscribe to `billing.lender_statement.discrepancy_detected`
@@ -540,7 +546,22 @@ it was:
 A refund to the lender whose tax is more than its gross, or in another currency, is refused with
 `InvalidArgumentException` from the `Transaction` it would build, also before anything is recorded.
 
-Assert the advance's refusals with `AggregateScenario::thenFailsWith()` and a message substring. See
+A lender statement refuses with `InvalidArgumentException`, also before anything is recorded. The report
+and its lines refuse when you build them; the reconciliation refuses a fact you hand in to `ingest()`:
+
+| Refusal | Why |
+|---|---|
+| A line of zero | A line is money the lender says moved |
+| A statement with an empty reference | The statement's id and its net's external reference are derived from it |
+| A line in another currency than the net | The lines are summed against the net |
+| A line naming another lender | One statement is one lender's |
+| The same line reference twice | A line is the lender's one figure for a resource |
+| A fact of another lender | Found by reference id alone, it could settle a line it has nothing to do with |
+| A fact in another currency than the statement | It cannot be summed with the line |
+| A fact that is not a lender advance type | It has no direction to sum by |
+| The same transaction handed in twice | It would be summed twice and raise a false `amount_mismatch` |
+
+Assert these refusals with `AggregateScenario::thenFailsWith()` and a message substring. See
 [Testing](../testing.md).
 
 ## Who owns what

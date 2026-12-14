@@ -83,7 +83,7 @@ the ninth, Process, holds the sagas that coordinate the other eight.
 | Allocation | `Allocation` | Which funding paid which obligation. | [allocation](guides/allocation.md) |
 | CustomerBalance | `CustomerBalance` | Stored credit the customer can spend. | [customer balance](guides/customer-balance.md) |
 | Ledger | `Ledger` | The double-entry journal. | [ledger](guides/ledger.md) |
-| Financing | `LenderAdvance` | Money a third-party lender paid for one or more orders, and what goes back to it. | [lender finance](guides/financing.md) |
+| Financing | `LenderAdvance`, `LenderStatement` | Money a third-party lender paid for one or more orders, and what goes back to it; a lender's statement checked against those facts. | [lender finance](guides/financing.md) |
 | Settlement | `Settlement` | A provider payout report reconciled against known transactions. | [settlement](guides/settlement.md) |
 | Process | *(nine sagas)* | The flows that span the contexts above. | [process managers](guides/process-managers.md) |
 

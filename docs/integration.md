@@ -132,6 +132,7 @@ interface OrderRepository extends AggregateRootRepository {}
 | `Contracts\CustomerBalance\CustomerBalanceRepository` | `Infra\CustomerBalance\CustomerBalance` |
 | `Contracts\Ledger\LedgerRepository` | `Infra\Ledger\Ledger` |
 | `Contracts\Financing\LenderAdvanceRepository` | `Infra\Financing\LenderAdvance` |
+| `Contracts\Financing\LenderStatementRepository` | `Infra\Financing\LenderStatement` |
 | `Contracts\Settlement\SettlementRepository` | `Infra\Settlement\Settlement` |
 
 An agent collecting money for a principal adds two more, both in the Ledger context:

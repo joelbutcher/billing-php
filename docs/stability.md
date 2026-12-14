@@ -15,7 +15,7 @@ What the betas promise, what can still change before `v1.0.0`, and what the pack
 ## Versioning
 
 Betas are numbered as `0.x` minor releases: `v0.1.0` is the first beta, `v0.2.0` the second, and so on.
-The betas lead to `v1.0.0`. No release is tagged yet.
+The betas lead to `v1.0.0`.
 
 - **What you store is frozen from `v0.1.0`**, because an event store or saga table you fill today must
   still read back after any later upgrade. The one exception before `v1.0.0` is saga state, which a beta

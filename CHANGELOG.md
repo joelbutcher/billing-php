@@ -11,6 +11,8 @@ upgrade note. From `v1.0.0` the package follows
 Each release's notes are written once, in its GitHub release, and added here automatically when the
 release is published.
 
+## [Unreleased](https://github.com/joelbutcher/billing-php/compare/v0.1.0...main)
+
 ## v0.1.0 - 2026-12-14
 
 The first public beta of `joelbutcher/billing`: a framework-agnostic, event-sourced billing core for PHP 8.4 and 8.5, built on EventSauce.
@@ -31,5 +33,3 @@ The first public beta of `joelbutcher/billing`: a framework-agnostic, event-sour
 * @joelbutcher made their first contribution in https://github.com/joelbutcher/billing-php/pull/2
 
 **Full Changelog**: https://github.com/joelbutcher/billing-php/commits/v0.1.0
-
-## Unreleased

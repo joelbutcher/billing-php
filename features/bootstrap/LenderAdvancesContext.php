@@ -88,6 +88,14 @@ final class LenderAdvancesContext implements Context
      */
     private array $statedReferences = [];
 
+    /**
+     * The discrepancies the scenario's "flags" steps have named so far, so `nothing else is
+     * flagged` can assert the statement flags exactly those, not merely as many.
+     *
+     * @var list<LenderStatementDiscrepancy>
+     */
+    private array $namedDiscrepancies = [];
+
     private int $sequence = 0;
 
     /**
@@ -436,6 +444,7 @@ final class LenderAdvancesContext implements Context
     public function theStatementIsTakenIn(string $lender, string $statement, string $net, TableNode $lines): void
     {
         $provider = Provider::fromString($lender);
+        $this->namedDiscrepancies = [];
         $this->statedReferences = Vec\map($lines->getHash(), static fn(
             array $row,
         ): string => Type\non_empty_string()->coerce($row['reference'] ?? null));
@@ -504,7 +513,20 @@ final class LenderAdvancesContext implements Context
     #[Then('nothing else is flagged')]
     public function nothingElseIsFlagged(): void
     {
-        Assert::assertCount(1, $this->ingestedStatement()->discrepancies());
+        $discrepancies = $this->ingestedStatement()->discrepancies();
+
+        Assert::assertCount(Iter\count($this->namedDiscrepancies), $discrepancies);
+        Assert::assertSame(
+            [],
+            Vec\filter(
+                $discrepancies,
+                fn(LenderStatementDiscrepancy $discrepancy): bool => !Iter\contains(
+                    $this->namedDiscrepancies,
+                    $discrepancy,
+                ),
+            ),
+            'The statement flags a discrepancy no step named.',
+        );
     }
 
     #[Then('the statement flags :ref as an unmatched line')]
@@ -581,7 +603,13 @@ final class LenderAdvancesContext implements Context
 
         Assert::assertCount(1, $flagged, "The statement does not flag exactly one {$kind->value}.");
 
-        return Vec\values($flagged)[0];
+        $discrepancy = Vec\values($flagged)[0];
+
+        if (!Iter\contains($this->namedDiscrepancies, $discrepancy)) {
+            $this->namedDiscrepancies[] = $discrepancy;
+        }
+
+        return $discrepancy;
     }
 
     private static function policy(): DefaultPostingPolicy

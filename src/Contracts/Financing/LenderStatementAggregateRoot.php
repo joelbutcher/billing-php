@@ -44,7 +44,11 @@ interface LenderStatementAggregateRoot extends AggregateRoot
      */
     public function discrepancies(): array;
 
-    /** True when the statement reconciled completely, with no discrepancy of any kind. */
+    /**
+     * True when the statement reconciled completely, with no discrepancy of any kind.
+     * Decided once, against the facts handed in at ingest: a fact recorded later does
+     * not change it.
+     */
     public function isReconciled(): bool;
 
     /**

@@ -32,10 +32,16 @@ use function Superscript\Monads\Option\Some;
  * outcome as facts, in narrative order: statement ingested, matched lines,
  * discrepancies, then the net (or the fact that it netted to zero).
  *
- * After ingestion the aggregate is read-only. Booking a statement once is the event
- * store's job, not this root's: the consumer derives the id from the lender and the
- * statement reference, so a second ingest of the same statement writes to a stream
- * that already exists and fails its version check.
+ * After ingestion the aggregate is read-only, and so are its discrepancies: they
+ * describe the statement against the facts known when it was taken in. A fact
+ * recorded later, such as an advance the statement reached first, does not clear an
+ * `unmatched_line`, and {@see isReconciled()} stays false. The consumer reconciles
+ * that in its own discrepancy workflow, not by checking the statement again.
+ *
+ * Booking a statement once is the event store's job, not this root's: the consumer
+ * derives the id from the lender and the statement reference, so a second ingest of
+ * the same statement writes to a stream that already exists and fails its version
+ * check.
  */
 final class LenderStatement implements LenderStatementAggregateRoot
 {

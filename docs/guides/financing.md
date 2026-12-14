@@ -507,6 +507,13 @@ yet recorded or a fee you have not modelled. Subscribe to `billing.lender_statem
 and decide, for each, whether to query the lender, record the missing fact on its advance or accept the
 lender's figure. Nothing in the core corrects a figure for you.
 
+**A statement's discrepancies are fixed once it is taken in.** They describe the statement against the
+facts you handed in at `ingest()`, and the statement is never checked again. Recording the missing fact on
+its advance afterwards corrects the advance, not the statement: a statement that arrived before its
+advance's fact keeps its `unmatched_line`, and `isReconciled()` stays false. Taking the statement in again
+does not help, because its id is derived from the lender and the reference, so `persist()` refuses it.
+Close the discrepancy in your own workflow, where you decided what it meant.
+
 ## Agents introducing a lender
 
 An agent that collects money for a principal and introduces a customer to a lender uses the same calls,

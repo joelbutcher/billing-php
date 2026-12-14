@@ -6,6 +6,7 @@ namespace JoelButcher\Billing\Tests\Unit\Financing;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
+use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementDiscrepancy;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementLine;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementReport;
@@ -13,6 +14,8 @@ use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
+use JoelButcher\Billing\Contracts\Ledger\TransactionType;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderPayment;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderSettlement;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
@@ -124,6 +127,50 @@ final class LenderStatementEventsTest extends TestCase
                 $transaction,
             ));
         }
+    }
+
+    private function net(
+        TransactionType $type = new LenderSettlement(),
+        ProvenanceType $provenance = ProvenanceType::LenderStatement,
+    ): Transaction {
+        return new Transaction(
+            TransactionId::fromString('txn-net-1'),
+            $type,
+            $this->gbp('400.00'),
+            new ExternalRef(Provider::fromString('acme_lender'), 'lender_settlement', 'STMT-1'),
+            new Provenance($provenance, 'stmt-1'),
+            Instant::of(1_750_000_000),
+        );
+    }
+
+    #[Test]
+    public function aNetFactRejectsATransactionThatIsNotALenderSettlementOrPayment(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'A lender statement net event must carry a lender settlement or lender payment transaction.',
+        );
+
+        new LenderStatementNetRecorded($this->net(new Charge()));
+    }
+
+    #[Test]
+    public function aNetFactRejectsNonLenderStatementProvenance(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('A lender statement net event must carry lender statement provenance.');
+
+        new LenderStatementNetRecorded($this->net(new LenderSettlement(), ProvenanceType::Manual));
+    }
+
+    #[Test]
+    public function aStoredNetPayloadOfAnotherTypeOrProvenanceFailsToDecode(): void
+    {
+        $payload = new LenderStatementNetRecorded($this->net())->toPayload();
+
+        $this->expectException(InvalidArgumentException::class);
+
+        LenderStatementNetRecorded::fromPayload([...$payload, 'type' => 'charge']);
     }
 
     #[Test]

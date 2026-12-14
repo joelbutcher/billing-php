@@ -19,8 +19,8 @@ The core provides financial primitives and invariants; commercial policy stays w
 ## Public beta
 
 The betas are for real integrations, with one caveat on the PHP API. They are numbered as `0.x`
-minor releases: `v0.1.0` is the first beta, `v0.2.0` the second. No release is tagged yet, and the
-package installs from Packagist once `v0.1.0` is published.
+minor releases: `v0.1.0` is the first beta, `v0.2.0` the second. Install the latest beta from Packagist
+as shown in [Install](#install).
 
 - **What you store is stable.** Event names and payloads, stored class names, transaction-type wire
   names, saga type names and the meaning of saga state are frozen, as listed in

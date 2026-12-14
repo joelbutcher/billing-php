@@ -34,9 +34,14 @@ jobs:
     name: Append release notes
     runs-on: ubuntu-latest
     steps:
+      # The main ruleset requires a pull request and passing checks, and on a
+      # personal repository GitHub Actions cannot be exempted from it. Deploy
+      # keys can: checking out with the repository's write deploy key makes the
+      # commit step below push over SSH as that key, which the ruleset lets through.
       - uses: actions/checkout@v4
         with:
           ref: main
+          ssh-key: ${{ secrets.CHANGELOG_DEPLOY_KEY }}
 
       - name: Resolve the release
         id: release

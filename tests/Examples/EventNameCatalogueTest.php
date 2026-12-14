@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Tests\Examples;
 use JoelButcher\Billing\Core\Allocation\AllocationEventNames;
 use JoelButcher\Billing\Core\CustomerBalance\CustomerBalanceEventNames;
 use JoelButcher\Billing\Core\Financing\LenderAdvanceEventNames;
+use JoelButcher\Billing\Core\Financing\LenderStatementEventNames;
 use JoelButcher\Billing\Core\Ledger\LedgerEventNames;
 use JoelButcher\Billing\Core\Ordering\OrderingEventNames;
 use JoelButcher\Billing\Core\Payments\PaymentsEventNames;
@@ -95,6 +96,7 @@ final class EventNameCatalogueTest extends TestCase
             CustomerBalanceEventNames::MAP,
             LedgerEventNames::MAP,
             LenderAdvanceEventNames::MAP,
+            LenderStatementEventNames::MAP,
             SettlementEventNames::MAP,
         );
 

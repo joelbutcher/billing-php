@@ -3,7 +3,7 @@
 Every event the core records is stored under a short, readable name such as `billing.order.placed`.
 That name is what goes into your event store, not the PHP class name. Every name starts with
 `billing.`, so the core's events never collide with your own in a shared event store. This page
-lists all 87 of them, grouped by bounded context.
+lists all 93 of them, grouped by bounded context.
 
 **These names are frozen from `v0.1.0`.** They are storage identifiers: once a stream holds
 `billing.payment.captured`, every future version of the package has to read it back as the same event.
@@ -31,12 +31,13 @@ Pass that one inflector to `DefaultHeadersDecorator`, to your message serializer
 repository. [Integration § The class-name inflector](../integration.md#the-class-name-inflector)
 explains why.
 
-To work with the event names alone, `EventNames::merge()` combines the eight maps into one array:
+To work with the event names alone, `EventNames::merge()` combines the nine maps into one array:
 
 ```php
 use JoelButcher\Billing\Core\Allocation\AllocationEventNames;
 use JoelButcher\Billing\Core\CustomerBalance\CustomerBalanceEventNames;
 use JoelButcher\Billing\Core\Financing\LenderAdvanceEventNames;
+use JoelButcher\Billing\Core\Financing\LenderStatementEventNames;
 use JoelButcher\Billing\Core\Ledger\LedgerEventNames;
 use JoelButcher\Billing\Core\Ordering\OrderingEventNames;
 use JoelButcher\Billing\Core\Payments\PaymentsEventNames;
@@ -52,6 +53,7 @@ $eventNames = EventNames::merge(
     CustomerBalanceEventNames::MAP,
     LedgerEventNames::MAP,
     LenderAdvanceEventNames::MAP,
+    LenderStatementEventNames::MAP,
     SettlementEventNames::MAP,
 );
 ```
@@ -221,6 +223,20 @@ back to the lender carry the advance's orders, so the saga reversing the allocat
 | `billing.lender_advance.ended_early` | `LenderAdvanceEndedEarly` | `endEarly()` when the lender ends the agreement early and takes back one figure: the part that undoes the sale, with the tax you state, and the part the customer owes again. It carries both transaction ids and the `EndingReason`. |
 
 Clawbacks, refunds to the lender and early endings together never exceed the advance.
+
+## Lender statement
+
+Classes live in `JoelButcher\Billing\Core\Financing\Event`. Recorded by the `LenderStatement` aggregate, one
+stream per lender statement. A line is the lender's one figure for a lender resource, signed from the
+business's side: positive when the lender pays the business, negative when the business owes the lender.
+
+| Name | Class | When it is recorded |
+|---|---|---|
+| `billing.lender_statement.ingested` | `LenderStatementIngested` | First event of every statement. Snapshots the whole translated statement as the lender stated it: its reference, the net, the issue instant and every line. A statement may list no lines. |
+| `billing.lender_statement.line_matched` | `LenderStatementLineMatched` | One per statement line that matches a lender transaction the ledger already holds, by reference and by amount. |
+| `billing.lender_statement.discrepancy_detected` | `LenderStatementDiscrepancyDetected` | One per disagreement between the statement and the ledger: a line no known transaction accounts for, a line stating a different amount than the ledger recorded, or a net its own lines do not add up to. Raised for a person to look at, never resolved automatically. |
+| `billing.lender_statement.net_recorded` | `LenderStatementNetRecorded` | The declared net, as a `lender_settlement` transaction when the lender pays the business or a `lender_payment` when the business pays the lender, provenanced `lender_statement`. Recorded whenever the net is non-zero, even when reconciliation disagrees. |
+| `billing.lender_statement.netted_to_zero` | `LenderStatementNettedToZero` | The statement declared a net of exactly zero, so no money moved and no transaction is booked. No payload. |
 
 ## Settlement
 

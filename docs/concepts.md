@@ -396,7 +396,7 @@ Some strings are written into your event store and read back for as long as the 
 corrupt stored data.
 
 - **Serialized event names**, such as `billing.order.placed` or `billing.allocation.overpayment_detected`. Each context
-  declares its names in a `{Context}EventNames::MAP`, and `EventNames::merge()` combines the eight
+  declares its names in a `{Context}EventNames::MAP`, and `EventNames::merge()` combines the nine
   maps, failing fast on a malformed name, a class mapped twice, or two classes claiming one name.
 - **Stored class names**, such as `billing.order_id` for an aggregate-root id type or `billing.order`
   for an aggregate root, which EventSauce writes into every message's headers.

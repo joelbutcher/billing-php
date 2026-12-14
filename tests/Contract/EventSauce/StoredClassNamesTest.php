@@ -29,6 +29,7 @@ use JoelButcher\Billing\Contracts\Shared\CustomerId;
 use JoelButcher\Billing\Core\Allocation\AllocationEventNames;
 use JoelButcher\Billing\Core\CustomerBalance\CustomerBalanceEventNames;
 use JoelButcher\Billing\Core\Financing\LenderAdvanceEventNames;
+use JoelButcher\Billing\Core\Financing\LenderStatementEventNames;
 use JoelButcher\Billing\Core\Ledger\LedgerEventNames;
 use JoelButcher\Billing\Core\Ordering\Command\DraftOrder;
 use JoelButcher\Billing\Core\Ordering\Event\OrderExpired;
@@ -178,12 +179,13 @@ final class StoredClassNamesTest extends TestCase
             CustomerBalanceEventNames::MAP,
             LedgerEventNames::MAP,
             LenderAdvanceEventNames::MAP,
+            LenderStatementEventNames::MAP,
             SettlementEventNames::MAP,
         );
 
         self::assertSame([...$events, ...IdentifierNames::MAP, ...AggregateRootNames::MAP], BillingClassNames::map());
-        self::assertCount(88, $events, 'docs/reference/event-names.md documents 88 events.');
-        self::assertCount(88 + 11 + 10, Dict\unique(BillingClassNames::map()), 'No two classes share a stored name.');
+        self::assertCount(93, $events, 'docs/reference/event-names.md documents 93 events.');
+        self::assertCount(93 + 11 + 10, Dict\unique(BillingClassNames::map()), 'No two classes share a stored name.');
     }
 
     #[Test]
@@ -197,6 +199,7 @@ final class StoredClassNamesTest extends TestCase
             CustomerBalanceEventNames::MAP,
             LedgerEventNames::MAP,
             LenderAdvanceEventNames::MAP,
+            LenderStatementEventNames::MAP,
             SettlementEventNames::MAP,
         );
 

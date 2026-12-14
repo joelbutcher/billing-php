@@ -196,7 +196,7 @@ $inflector = BillingClassNames::inflector();
 $serializer = new ConstructingMessageSerializer($inflector);
 ```
 
-`BillingClassNames::map()` is the array behind it: the eight per-context event maps
+`BillingClassNames::map()` is the array behind it: the nine per-context event maps
 (`OrderingEventNames::MAP` and the rest; the Process context records no events), then
 `Core\Shared\IdentifierNames::MAP` for the id types and `Infra\Shared\AggregateRootNames::MAP`
 for the aggregate roots. Building it validates the whole catalogue and throws

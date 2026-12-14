@@ -1,6 +1,6 @@
 {
     "name": "joelbutcher/billing",
-    "description": "Framework-agnostic, event-sourced billing and payment orchestration core (a Laravel adapter is planned as a separate package, joelbutcher/billing-laravel).",
+    "description": "Framework-agnostic, event-sourced billing and payment orchestration core.",
     "type": "library",
     "license": "MIT",
     "require": {

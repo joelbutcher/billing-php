@@ -463,8 +463,10 @@ $ledger->recordTransaction($settlement, $policies->post($settlement, $chart));
 ```
 
 Record one settlement per bank receipt. A lender usually pays many advances in one transfer, less what
-it takes back, so the core does not match a settlement to the advances in it. Reconciling the lender's
-statement line by line is yours; the clearing account shows what is still outstanding either way.
+it takes back, so the core does not match a settlement to the advances in it. To check the lender's
+statement line by line, ingest it as a `LenderStatement` (see
+[Taking in a lender's statement](financing.md#taking-in-a-lenders-statement)); the clearing account shows
+what is still outstanding either way.
 
 When a sale the lender paid for is undone (the customer withdraws, the order is cancelled), the money
 goes back to the lender as a `refund_to_lender`: `Dr refunds / Cr lender_clearing:{lender}`. It
@@ -987,7 +989,7 @@ pieces each one uses:
 | `billing.refund.succeeded` | `Refund::producedTransaction()`, built by `RefundTransactionFactory` (`refund` or `refund_to_balance`) | `recordTransaction()` |
 | `billing.lender_advance.funded`, `.commission_recorded`, `.commission_clawback_recorded`, `.clawback_recorded`, `.refunded_to_lender` | `LenderAdvance::producedTransactions()`, built by `LenderAdvanceTransactionFactory` | `recordTransaction()` |
 | `billing.lender_advance.ended_early` | `LenderAdvance::producedTransactions()`, built by `LenderAdvanceTransactionFactory`: both a `refund_to_lender` for the undone part and an `advance_clawback` for the part owed again, each only when it is not zero | `recordTransaction()`, once for each |
-| a lender's transfer reaching your bank, or you paying a lender | `LenderSettlementTransactionFactory::forSettlement()` (`lender_settlement`) or `forPayment()` (`lender_payment`); `LenderStatementNet` chooses by the sign of a statement's net | `recordTransaction()` |
+| a lender's transfer reaching your bank, or you paying a lender | `LenderSettlementTransactionFactory::forSettlement()` (`lender_settlement`) or `forPayment()` (`lender_payment`); `LenderStatementNet` chooses by the sign of a statement's net: `of()` for a net you book by hand (`manual` provenance), `fromStatement()` for the net of a `LenderStatement` (`lender_statement` provenance, the statement's id as its reference) | `recordTransaction()` |
 | `billing.settlement.fee_recorded`, `billing.settlement.payout_recorded` | the event's `transaction` property (or `Settlement::recordedTransactions()`) | `recordTransaction()` |
 | `billing.balance.credited` | a `Transaction` typed by `CreditSource::toLedgerTransactionType()` | `recordTransaction()` |
 | `billing.balance.applied_to_order` | a `BalanceDebit` transaction | `recordTransaction()` |

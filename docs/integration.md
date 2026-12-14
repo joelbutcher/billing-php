@@ -132,6 +132,7 @@ interface OrderRepository extends AggregateRootRepository {}
 | `Contracts\CustomerBalance\CustomerBalanceRepository` | `Infra\CustomerBalance\CustomerBalance` |
 | `Contracts\Ledger\LedgerRepository` | `Infra\Ledger\Ledger` |
 | `Contracts\Financing\LenderAdvanceRepository` | `Infra\Financing\LenderAdvance` |
+| `Contracts\Financing\LenderStatementRepository` | `Infra\Financing\LenderStatement` |
 | `Contracts\Settlement\SettlementRepository` | `Infra\Settlement\Settlement` |
 
 An agent collecting money for a principal adds two more, both in the Ledger context:
@@ -196,7 +197,7 @@ $inflector = BillingClassNames::inflector();
 $serializer = new ConstructingMessageSerializer($inflector);
 ```
 
-`BillingClassNames::map()` is the array behind it: the eight per-context event maps
+`BillingClassNames::map()` is the array behind it: the nine per-context event maps
 (`OrderingEventNames::MAP` and the rest; the Process context records no events), then
 `Core\Shared\IdentifierNames::MAP` for the id types and `Infra\Shared\AggregateRootNames::MAP`
 for the aggregate roots. Building it validates the whole catalogue and throws

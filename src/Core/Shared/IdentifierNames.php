@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Core\Shared;
 use JoelButcher\Billing\Contracts\Allocation\AllocationId;
 use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
 use JoelButcher\Billing\Contracts\Ledger\AgencyPlacementId;
 use JoelButcher\Billing\Contracts\Ledger\LedgerId;
 use JoelButcher\Billing\Contracts\Ledger\PrincipalTermsId;
@@ -41,6 +42,7 @@ final class IdentifierNames
         LedgerId::class => 'billing.ledger_id',
         LenderAdvanceId::class => 'billing.lender_advance_id',
         SettlementId::class => 'billing.settlement_id',
+        LenderStatementId::class => 'billing.lender_statement_id',
         AgencyPlacementId::class => 'billing.agency_placement_id',
         PrincipalTermsId::class => 'billing.principal_terms_id',
     ];

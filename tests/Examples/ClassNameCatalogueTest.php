@@ -36,8 +36,8 @@ final class ClassNameCatalogueTest extends TestCase
     {
         $rows = CatalogueTable::rows(self::PAGE, self::IDENTIFIER);
 
-        self::assertCount(20, $rows, 'Expected one row per id type and aggregate root in ' . self::PAGE . '.');
-        self::assertCount(20, self::documented(), 'A name appears twice in ' . self::PAGE . '.');
+        self::assertCount(22, $rows, 'Expected one row per id type and aggregate root in ' . self::PAGE . '.');
+        self::assertCount(22, self::documented(), 'A name appears twice in ' . self::PAGE . '.');
     }
 
     /**

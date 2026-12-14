@@ -46,6 +46,7 @@ or change meaning. New ones may be added.
 | `PayloadValues` encodings | `Money` as `['amount' => '42.00', 'currency' => 'GBP']`; `Instant` as `['second' => 1750000000, 'nano' => 0]` | `Core\Shared\PayloadValues` |
 | Event payload keys and shapes | the keys `billing.order.placed` writes | each event's `toPayload()` |
 | Backed-enum values stored in payloads | `OrderOrigin::Checkout` is stored as `checkout` | the list below |
+| Lender statement stored names | the events `billing.lender_statement.ingested`, `.line_matched`, `.discrepancy_detected`, `.net_recorded` and `.netted_to_zero`; the id type `billing.lender_statement_id` and the aggregate type `billing.lender_statement` | [reference/event-names.md](reference/event-names.md#lender-statement), [reference/class-names.md](reference/class-names.md) |
 | Persisted saga state fields | the fields of `OrderSettlementState` | the `*State` classes in `Contracts\Process` |
 | Account codes of the shipped charts | `principal_creditor:{principal}`, `principal_tax_creditor:{principal}` | [guides/ledger.md](guides/ledger.md#charts-of-accounts) and the chart classes |
 | Aggregate-root id prefixes | `agency_placement:`, `principal_terms:` | `AgencyPlacementId`, `PrincipalTermsId` |
@@ -81,8 +82,9 @@ Their string values are permanent. Cases may be added, never renamed.
 | Refunds | `RefundDestination`, and `RefundReason` from the gateway ports |
 | Allocation | `FundingSourceKind` |
 | CustomerBalance | `CreditSource`, `ShortfallReleaseReason` |
-| Ledger | `AccountType`, `JournalSide`, `JournalSourceType`, `ProvenanceType`, `TaxSettlement` |
+| Ledger | `AccountType`, `JournalSide`, `JournalSourceType`, `ProvenanceType` (including `lender_statement`, the provenance of a net booked from a `LenderStatement`), `TaxSettlement` |
 | Settlement | `SettlementLineType`, `SettlementDiscrepancyKind` |
+| Financing | `LenderStatementDiscrepancyKind` (`unmatched_line`, `amount_mismatch`, `net_mismatch`) |
 
 The phases the sagas keep are not written into a payload, but they are stored in saga state, so their
 values are permanent in the same way: `SettlementPhase`, `PaymentCollectionPhase`,
@@ -413,8 +415,10 @@ package may not fit.
   each decision into a lender-advance call. See [Lender finance](guides/financing.md).
 - **Settlement is not reconciled per advance.** A `lender_settlement` records what reached your bank
   against the lender as a whole. The core does not match it to the advances it covers, so
-  `lender_clearing:{lender}` shows only the overall balance; reconciling the lender's statement is
-  yours.
+  `lender_clearing:{lender}` shows only the overall balance. A `LenderStatement` sets a statement's lines
+  against the facts you hand it and flags what differs, but it does not allocate the settlement to
+  advances, and a fee or carried balance on a statement is flagged, not booked. See
+  [Taking in a lender's statement](guides/financing.md#taking-in-a-lenders-statement).
 
 **Platform shapes**
 

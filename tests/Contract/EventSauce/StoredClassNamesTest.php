@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Allocation\AllocationId;
 use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
 use JoelButcher\Billing\Contracts\Ledger\AgencyPlacementId;
 use JoelButcher\Billing\Contracts\Ledger\LedgerId;
 use JoelButcher\Billing\Contracts\Ledger\PrincipalTermsId;
@@ -28,6 +29,7 @@ use JoelButcher\Billing\Contracts\Shared\CustomerId;
 use JoelButcher\Billing\Core\Allocation\AllocationEventNames;
 use JoelButcher\Billing\Core\CustomerBalance\CustomerBalanceEventNames;
 use JoelButcher\Billing\Core\Financing\LenderAdvanceEventNames;
+use JoelButcher\Billing\Core\Financing\LenderStatementEventNames;
 use JoelButcher\Billing\Core\Ledger\LedgerEventNames;
 use JoelButcher\Billing\Core\Ordering\Command\DraftOrder;
 use JoelButcher\Billing\Core\Ordering\Event\OrderExpired;
@@ -41,6 +43,7 @@ use JoelButcher\Billing\Core\Shared\IdentifierNames;
 use JoelButcher\Billing\Infra\Allocation\Allocation;
 use JoelButcher\Billing\Infra\CustomerBalance\CustomerBalance;
 use JoelButcher\Billing\Infra\Financing\LenderAdvance;
+use JoelButcher\Billing\Infra\Financing\LenderStatement;
 use JoelButcher\Billing\Infra\Ledger\AgencyPlacement;
 use JoelButcher\Billing\Infra\Ledger\Ledger;
 use JoelButcher\Billing\Infra\Ledger\PrincipalTerms;
@@ -83,6 +86,7 @@ final class StoredClassNamesTest extends TestCase
         yield 'billing.ledger_id' => ['billing.ledger_id', LedgerId::class];
         yield 'billing.lender_advance_id' => ['billing.lender_advance_id', LenderAdvanceId::class];
         yield 'billing.settlement_id' => ['billing.settlement_id', SettlementId::class];
+        yield 'billing.lender_statement_id' => ['billing.lender_statement_id', LenderStatementId::class];
         yield 'billing.agency_placement_id' => [
             'billing.agency_placement_id',
             AgencyPlacementId::class,
@@ -102,6 +106,7 @@ final class StoredClassNamesTest extends TestCase
         yield 'billing.customer_balance' => ['billing.customer_balance', CustomerBalance::class];
         yield 'billing.ledger' => ['billing.ledger', Ledger::class];
         yield 'billing.lender_advance' => ['billing.lender_advance', LenderAdvance::class];
+        yield 'billing.lender_statement' => ['billing.lender_statement', LenderStatement::class];
         yield 'billing.settlement' => ['billing.settlement', Settlement::class];
         yield 'billing.agency_placement' => [
             'billing.agency_placement',
@@ -176,12 +181,13 @@ final class StoredClassNamesTest extends TestCase
             CustomerBalanceEventNames::MAP,
             LedgerEventNames::MAP,
             LenderAdvanceEventNames::MAP,
+            LenderStatementEventNames::MAP,
             SettlementEventNames::MAP,
         );
 
         self::assertSame([...$events, ...IdentifierNames::MAP, ...AggregateRootNames::MAP], BillingClassNames::map());
-        self::assertCount(88, $events, 'docs/reference/event-names.md documents 88 events.');
-        self::assertCount(88 + 10 + 10, Dict\unique(BillingClassNames::map()), 'No two classes share a stored name.');
+        self::assertCount(93, $events, 'docs/reference/event-names.md documents 93 events.');
+        self::assertCount(93 + 11 + 11, Dict\unique(BillingClassNames::map()), 'No two classes share a stored name.');
     }
 
     #[Test]
@@ -195,6 +201,7 @@ final class StoredClassNamesTest extends TestCase
             CustomerBalanceEventNames::MAP,
             LedgerEventNames::MAP,
             LenderAdvanceEventNames::MAP,
+            LenderStatementEventNames::MAP,
             SettlementEventNames::MAP,
         );
 

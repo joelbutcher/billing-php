@@ -31,6 +31,7 @@ and run by the test suite with Behat).
 - [Choosing a clawback or a refund to the lender](#choosing-a-clawback-or-a-refund-to-the-lender)
 - [Deposits, several orders and overpayment](#deposits-several-orders-and-overpayment)
 - [Settlement](#settlement)
+- [Taking in a lender's statement](#taking-in-a-lenders-statement)
 - [Agents introducing a lender](#agents-introducing-a-lender)
 - [What it refuses](#what-it-refuses)
 - [Who owns what](#who-owns-what)
@@ -242,7 +243,7 @@ One row per lender event. "Allocation effect" is what happens to the orders the 
 | Default, without recourse | The lender absorbs it | none | none | None; the order stays paid |
 | Arrears | The lender's to collect | none | none | None |
 | Early settlement | The lender takes commission back | `recordCommissionClawback()` (`RecordCommissionClawback`) | `commission_clawback` | None; the order stays paid |
-| Lender statement and payout | Record the money that reached your bank, or that you paid the lender | `LenderSettlementTransactionFactory::forSettlement()` or `forPayment()`; `LenderStatementNet` chooses by the net's sign | `lender_settlement` or `lender_payment` | None |
+| Lender statement and payout | Record the money that reached your bank, or that you paid the lender | `LenderStatement::ingest()` reconciles the lines and books the net; by hand, `LenderSettlementTransactionFactory::forSettlement()` or `forPayment()`, which `LenderStatementNet` chooses between by the net's sign | `lender_settlement` or `lender_payment` | None |
 
 Once a return's reversals have landed, `LenderAdvanceReturnProcess` raises `LenderAdvanceReturned`,
 naming the orders that are no longer paid for by that much. Its `kind` says what that means for them:
@@ -355,15 +356,163 @@ $ledger->recordTransaction($settlement, $policies->post($settlement, $chart));
 It posts `Dr bank:{bank} / Cr lender_clearing:{lender}`, the bank chosen by your `PayoutBankRouting`.
 The core does not match a settlement to the advances it covers, so `lender_clearing:{lender}` shows
 what the lender still owes you overall. It goes negative when you owe the lender more than it owes you,
-in the same way `gateway_clearing` does after a refund. Reconciling the lender's statement line by line
-is yours.
+in the same way `gateway_clearing` does after a refund. A settlement is not matched to the advances it
+covers; to reconcile the lender's statement line by line, see
+[Taking in a lender's statement](#taking-in-a-lenders-statement).
 
 A negative `lender_clearing:{lender}` is cleared with `LenderSettlementTransactionFactory::forPayment()`,
 which builds a `lender_payment`: the same arguments, the amount positive, posting
-`Dr lender_clearing:{lender} / Cr bank:{bank}`. When a statement's net can run either way, give it to
-`LenderStatementNet::of()`. A positive net becomes a `lender_settlement`, a negative net a `lender_payment`
-for the figure unsigned, and a net of exactly zero records nothing: `transaction()` is none and
-`nettedToZero()` is true.
+`Dr lender_clearing:{lender} / Cr bank:{bank}`. When a statement's net can run either way and you book it
+by hand, give it to `LenderStatementNet::of()`. A positive net becomes a `lender_settlement`, a negative net
+a `lender_payment` for the figure unsigned, and a net of exactly zero records nothing: `transaction()` is
+none and `nettedToZero()` is true. `of()` takes the figure as given and books it with a `manual`
+provenance. To have the core check the statement line by line first, and book the net with a
+`lender_statement` provenance that points back to the statement, use the `LenderStatement` aggregate in
+the next section.
+
+## Taking in a lender's statement
+
+A statement lists what the lender says it settles: one line per advance, clawback or commission, and a
+net. The `LenderStatement` aggregate takes a statement you have already translated, sets each line against
+the lender facts you already hold, records what agrees and what does not, and books the net. It is a
+check on the lender's figures, not a way to book the advances themselves: those are recorded on their
+`LenderAdvance` as the lender reports them.
+
+1. **Translate the file into lines.** The format is the lender's, so the translation is yours. Each line is
+   a `LenderStatementLine`: the lender's reference and a signed amount, positive when the lender pays the
+   business and negative when the business owes the lender. A line of zero is refused.
+2. **Resolve the facts by reference.** For each line, load the `Transaction`s you recorded under that
+   reference id, and hand in only those, in `LenderStatementFacts::of()`.
+3. **Derive the id from the lender and the statement's reference.**
+4. **Ingest.**
+5. **Book `recordedTransaction()`**, when there is one.
+6. **React to a discrepancy.**
+
+```php
+use Brick\Money\Money;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementFacts;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementLine;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementReport;
+use JoelButcher\Billing\Contracts\Ledger\TransactionId;
+use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Billing\Core\Financing\Command\IngestLenderStatement;
+use JoelButcher\Billing\Infra\Financing\LenderStatement;
+
+$lender = Provider::fromString('acme_lender');
+
+// 1. The lender's file, translated. Yours to write; the lines are signed from your side.
+$report = new LenderStatementReport(
+    $lender,
+    'STMT-2026-11',                                 // the lender's reference for the statement
+    Money::of('855.00', 'GBP'),                     // the net it says it settles
+    $issuedAt,
+    new LenderStatementLine(new ExternalRef($lender, 'advance', 'ADV-1'), Money::of('900.00', 'GBP')),
+    new LenderStatementLine(new ExternalRef($lender, 'commission_clawback', 'COM-1'), Money::of('-45.00', 'GBP')),
+);
+
+// 2. The facts you hold under those references, and only those: your own lookup, by reference id.
+$known = [];
+
+foreach ($report->lines as $line) {
+    foreach ($ledgerFacts->forLenderReference($lender, $line->reference->id) as $transaction) {   // yours
+        $known[] = $transaction;
+    }
+}
+
+// 3. One stream per lender and statement, so a redelivered statement meets the stream that exists.
+$statementId = LenderStatementId::fromString('stmt:' . $lender->value . ':' . $report->reference);
+
+// 4. Ingest. The net's transaction id is derived too, so a retried booking names the same transaction.
+$statement = LenderStatement::ingest(new IngestLenderStatement(
+    statementId: $statementId,
+    report: $report,
+    netTransactionId: TransactionId::fromString('txn_' . $statementId->value),
+    facts: LenderStatementFacts::of(...$known),
+));
+
+$statements->persist($statement);   // your LenderStatementRepository; a redelivery fails here, before booking
+
+// 5. Book the net, if the statement had one. Better still, from a billing.lender_statement.net_recorded
+//    subscriber, so a crash between persist and this line cannot leave the net unposted.
+$statement->recordedTransaction()->inspect(
+    fn($net) => $ledger->recordTransaction($net, $policies->post($net, $chart)),
+);
+```
+
+`ingest()` reconciles before it records anything. It then records, in this order,
+`billing.lender_statement.ingested`; a `.line_matched` for each line whose figure agrees with the facts you
+handed in under its reference; a `.discrepancy_detected` for each disagreement; and either `.net_recorded` or `.netted_to_zero`. After that
+the statement is read-only: `matchedLines()`, `discrepancies()`, `isReconciled()`, `recordedTransaction()`
+and `nettedToZero()` report what happened. `isReconciled()` is true only when there are no discrepancies,
+so check it, not `matchedLines()`, to know whether the statement agreed.
+
+**How a line is matched.**
+
+- **By lender and reference id.** Every fact you hand in must be the statement lender's, so a line's
+  facts are found by its reference id alone. The reference `type` is not compared: it is how you labelled
+  the fact, and the lender's file need not repeat it.
+- **Then by the signed amount.** A line is matched only when its amount equals the sum of the facts under
+  that id, signed from the business's side: `lender_advance` and `commission` positive;
+  `advance_clawback`, `commission_clawback` and `refund_to_lender` negative. A line whose reference a fact
+  carries but whose figure differs is flagged as an `amount_mismatch` and is not matched, so each line is
+  exactly one of matched, `unmatched_line` or `amount_mismatch`. (Settlement differs on purpose: its
+  mismatched line still owes its fee fact, so it counts as matched there.)
+- **Two facts under one reference id are summed.** An early ending records a refund to the lender and an
+  advance clawback under one reference, and the lender states one figure for it. The statement's lines
+  are compared with that sum, so if two unrelated advances share a reference id, they are summed into one
+  figure and a line for one of them reads as an `amount_mismatch`. Give each advance its own reference.
+
+**What it flags.** Each disagreement is recorded as a `billing.lender_statement.discrepancy_detected`
+and the statement is not refused:
+
+| Kind | When |
+|---|---|
+| `unmatched_line` | No fact you handed in carries the line's reference id: a fee, a carried balance, an advance you never recorded. It is flagged, not booked. |
+| `amount_mismatch` | A fact carries the reference, but the line states another figure. Both figures travel with the event. |
+| `net_mismatch` | The lines do not add up to the net the lender declared. |
+
+A known fact that no line mentions is not a discrepancy: a statement need not list everything the lender
+has ever paid.
+
+**The net is booked from the statement.** Book `recordedTransaction()` and nothing else for that
+statement: don't also build a `lender_settlement` or `lender_payment` for it with
+`LenderSettlementTransactionFactory` or `LenderStatementNet::of()`, or the same money is posted twice.
+
+**The net is booked whatever the discrepancies.** That money moved, so the disagreement is raised beside
+it, not instead of it. The sign rules are those of `LenderStatementNet::of()`: a positive net is a
+`lender_settlement`, a negative net a `lender_payment` for the figure unsigned, and zero records
+`billing.lender_statement.netted_to_zero` and no transaction. What is different is the provenance:
+`LenderStatementNet::fromStatement()` books with `ProvenanceType::LenderStatement`, whose reference is the
+statement's id, so the ledger entry traces back to the stream. `of()` is unchanged and books with `manual`
+provenance, for a net you book by hand.
+
+**Wiring is not a discrepancy.** Hand in only the statement lender's facts, in the statement's currency,
+only lender advance types (`lender_advance`, `commission`, `advance_clawback`, `commission_clawback`
+and `refund_to_lender`), and each transaction once. Anything else is refused with
+`InvalidArgumentException` before anything is recorded; see [What it refuses](#what-it-refuses) for why
+each one is.
+
+**Booking once is the event store's job.** The aggregate does not remember statements. Deriving the id from
+the lender and the statement's reference means a redelivered statement starts a stream that already
+exists, and your event store's version check refuses it at `persist()`, before you book anything, so
+nothing is booked again. The hazard is the other way round: a crash between `persist()` and booking
+leaves the net recorded on the statement but never posted, and a redelivery cannot repair it because it
+is refused. Book the net from a `billing.lender_statement.net_recorded` subscriber, or retry the booking
+idempotently by the net's derived transaction id.
+
+Your policy decides what a discrepancy means. A mismatch can be the lender's error, a fact you have not
+yet recorded or a fee you have not modelled. Subscribe to `billing.lender_statement.discrepancy_detected`
+and decide, for each, whether to query the lender, record the missing fact on its advance or accept the
+lender's figure. Nothing in the core corrects a figure for you.
+
+**A statement's discrepancies are fixed once it is taken in.** They describe the statement against the
+facts you handed in at `ingest()`, and the statement is never checked again. Recording the missing fact on
+its advance afterwards corrects the advance, not the statement: a statement that arrived before its
+advance's fact keeps its `unmatched_line`, and `isReconciled()` stays false. Taking the statement in again
+does not help, because its id is derived from the lender and the reference, so `persist()` refuses it.
+Close the discrepancy in your own workflow, where you decided what it meant.
 
 ## Agents introducing a lender
 
@@ -404,7 +553,22 @@ it was:
 A refund to the lender whose tax is more than its gross, or in another currency, is refused with
 `InvalidArgumentException` from the `Transaction` it would build, also before anything is recorded.
 
-Assert the advance's refusals with `AggregateScenario::thenFailsWith()` and a message substring. See
+A lender statement refuses with `InvalidArgumentException`, also before anything is recorded. The report
+and its lines refuse when you build them; the reconciliation refuses a fact you hand in to `ingest()`:
+
+| Refusal | Why |
+|---|---|
+| A line of zero | A line is money the lender says moved |
+| A statement with an empty reference | The statement's id and its net's external reference are derived from it |
+| A line in another currency than the net | The lines are summed against the net |
+| A line naming another lender | One statement is one lender's |
+| The same line reference twice | A line is the lender's one figure for a resource |
+| A fact of another lender | Found by reference id alone, it could settle a line it has nothing to do with |
+| A fact in another currency than the statement | It cannot be summed with the line |
+| A fact that is not a lender advance type | It has no direction to sum by |
+| The same transaction handed in twice | It would be summed twice and raise a false `amount_mismatch` |
+
+Assert these refusals with `AggregateScenario::thenFailsWith()` and a message substring. See
 [Testing](../testing.md).
 
 ## Who owns what
@@ -417,7 +581,9 @@ Assert the advance's refusals with `AggregateScenario::thenFailsWith()` and a me
 | Pausing and resuming collection while finance is pending | You (`SuspendSettlement` and `ResumeSettlement`); the core stands the deadline down and re-arms it |
 | Recording the amounts, the caps, provenance, allocation and ledger postings | The core |
 | The tax on a refund to the lender | You state it; the core relieves exactly that |
-| Reconciling the lender's statement against its advances | You |
+| Translating the lender's file, and resolving the facts each line is set against | You |
+| Setting each line against those facts, flagging the differences, and booking the net | The core (`LenderStatement`) |
+| What a discrepancy means, and what to do about it | You |
 
 ## Next
 

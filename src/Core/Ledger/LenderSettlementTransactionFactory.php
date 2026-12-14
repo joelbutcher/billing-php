@@ -23,12 +23,16 @@ use JoelButcher\Billing\Contracts\Shared\Provider;
  * normally settles many advances in one transfer, net of the commission it takes
  * back and the refunds you owe it, so the amount is not checked against any one
  * advance: the lender's clearing account carries the difference until the next
- * settlement. Reconciling the lender's statement line by line is yours.
+ * settlement. To reconcile the lender's statement line by line, ingest it as a
+ * LenderStatement ({@see \JoelButcher\Billing\Contracts\Financing\LenderStatementAggregateRoot}),
+ * which builds the statement's net transaction itself, so don't build a second one here
+ * for the same statement.
  *
  * Pass the lender's own reference for the transfer as `$statementReference`. It
  * becomes the external reference, so the receipt can be matched to the bank line,
  * and the provenance, since you record the settlement from the lender's statement
- * rather than from an event the core observed.
+ * rather than from an event the core observed. When the statement is itself a
+ * record in the core, pass `$provenance` to point back to it instead.
  *
  * ```php
  * $settlement = LenderSettlementTransactionFactory::forSettlement(
@@ -47,13 +51,14 @@ final class LenderSettlementTransactionFactory
         Money $amount,
         string $statementReference,
         Instant $receivedAt,
+        ?Provenance $provenance = null,
     ): Transaction {
         return new Transaction(
             $transactionId,
             new LenderSettlement(),
             $amount,
             new ExternalRef($lender, 'lender_settlement', $statementReference),
-            new Provenance(ProvenanceType::Manual, $statementReference),
+            $provenance ?? new Provenance(ProvenanceType::Manual, $statementReference),
             $receivedAt,
         );
     }
@@ -76,13 +81,14 @@ final class LenderSettlementTransactionFactory
         Money $amount,
         string $statementReference,
         Instant $paidAt,
+        ?Provenance $provenance = null,
     ): Transaction {
         return new Transaction(
             $transactionId,
             new LenderPayment(),
             $amount,
             new ExternalRef($lender, 'lender_payment', $statementReference),
-            new Provenance(ProvenanceType::Manual, $statementReference),
+            $provenance ?? new Provenance(ProvenanceType::Manual, $statementReference),
             $paidAt,
         );
     }

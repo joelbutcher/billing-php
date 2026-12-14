@@ -11,6 +11,12 @@ use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementDiscrepancy;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementDiscrepancyKind;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementFacts;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementLine;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementReport;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
@@ -20,6 +26,7 @@ use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Financing\Command\EndLenderAdvanceEarly;
 use JoelButcher\Billing\Core\Financing\Command\FundLenderAdvance;
+use JoelButcher\Billing\Core\Financing\Command\IngestLenderStatement;
 use JoelButcher\Billing\Core\Financing\Command\RecordAdvanceClawback;
 use JoelButcher\Billing\Core\Financing\Command\RecordCommissionClawback;
 use JoelButcher\Billing\Core\Financing\Command\RecordLenderCommission;
@@ -31,6 +38,7 @@ use JoelButcher\Billing\Core\Ledger\LenderSettlementTransactionFactory;
 use JoelButcher\Billing\Core\Ledger\LenderStatementNet;
 use JoelButcher\Billing\Core\Ledger\SingleBank;
 use JoelButcher\Billing\Infra\Financing\LenderAdvance;
+use JoelButcher\Billing\Infra\Financing\LenderStatement;
 use PHPUnit\Framework\Assert;
 use Psl\Collection\Vector;
 use Psl\Dict;
@@ -70,6 +78,24 @@ final class LenderAdvancesContext implements Context
 
     private ?LenderStatementNet $statement = null;
 
+    private ?LenderStatement $ingested = null;
+
+    /**
+     * The reference ids of the lines the taken-in statement stated, in order, so a step can
+     * name which lines matched rather than only how many.
+     *
+     * @var list<string>
+     */
+    private array $statedReferences = [];
+
+    /**
+     * The discrepancies the scenario's "flags" steps have named so far, so `nothing else is
+     * flagged` can assert the statement flags exactly those, not merely as many.
+     *
+     * @var list<LenderStatementDiscrepancy>
+     */
+    private array $namedDiscrepancies = [];
+
     private int $sequence = 0;
 
     /**
@@ -82,6 +108,12 @@ final class LenderAdvancesContext implements Context
     public function theLenderAdvances(string $lender, string $amount, string $order): void
     {
         $this->fund($lender, $amount, $order, $lender);
+    }
+
+    #[Given('lender :lender advances :amount GBP for order :order under reference :ref')]
+    public function theLenderAdvancesUnderReference(string $lender, string $amount, string $order, string $ref): void
+    {
+        $this->fund($lender, $amount, $order, $lender, $ref);
     }
 
     #[When('lender :lender advances :amount GBP for order :order under a reference from :provider')]
@@ -204,6 +236,15 @@ final class LenderAdvancesContext implements Context
     public function theLenderEndsTheAgreementEarlyInParts(string $taken, string $undone, string $owedAgain): void
     {
         $this->endEarly($taken, self::gbp($undone), self::gbp($owedAgain), [], null, EndingReason::cancelled());
+    }
+
+    #[Given('the lender ends the agreement early under reference :ref, taking back :taken GBP with :undone undone')]
+    public function theLenderEndsTheAgreementEarlyUnderAReference(string $ref, string $taken, string $undone): void
+    {
+        // The lender states what it took back and how much of that undoes the sale; the rest is owed again.
+        $owedAgain = self::gbp($taken)->minus(self::gbp($undone));
+
+        $this->endEarly($taken, self::gbp($undone), $owedAgain, [], $ref, EndingReason::cancelled());
     }
 
     #[Then('the advance has produced a :type transaction of :amount GBP')]
@@ -394,13 +435,195 @@ final class LenderAdvancesContext implements Context
         Assert::assertSame([], $this->lenderTransactions);
     }
 
+    /**
+     * The statement is taken in as a consumer's handler would: the lines come from the lender's
+     * file, the facts are the lender's transactions the ledger already holds, and the net it
+     * books is kept beside the settlements and payments recorded outside any one advance.
+     */
+    #[When("lender :lender's statement :statement nets to :net GBP with lines:")]
+    public function theStatementIsTakenIn(string $lender, string $statement, string $net, TableNode $lines): void
+    {
+        $provider = Provider::fromString($lender);
+        $this->namedDiscrepancies = [];
+        $this->statedReferences = Vec\map($lines->getHash(), static fn(
+            array $row,
+        ): string => Type\non_empty_string()->coerce($row['reference'] ?? null));
+
+        $this->ingested = LenderStatement::ingest(
+            new IngestLenderStatement(
+                LenderStatementId::fromString("{$lender}-{$statement}"),
+                new LenderStatementReport(
+                    $provider,
+                    $statement,
+                    self::gbp($net),
+                    $this->nextInstant(),
+                    ...Vec\map(
+                        $lines->getHash(),
+                        static fn(array $row): LenderStatementLine => new LenderStatementLine(
+                            new ExternalRef(
+                                $provider,
+                                'statement_line',
+                                Type\non_empty_string()->coerce($row['reference'] ?? null),
+                            ),
+                            self::gbp(Type\string()->coerce($row['amount'] ?? null)),
+                        ),
+                    ),
+                ),
+                $this->nextTransactionId(),
+                LenderStatementFacts::of(...$this->transactions()),
+            ),
+        );
+
+        $net = $this->ingested->recordedTransaction();
+
+        if ($net->isSome()) {
+            $this->lenderTransactions[] = $net->expect('a non-zero net records a transaction');
+        }
+    }
+
+    #[Then('both lines are matched')]
+    public function bothLinesAreMatched(): void
+    {
+        Assert::assertCount(2, $this->statedReferences, 'The statement did not state two lines.');
+        Assert::assertSame($this->statedReferences, $this->matchedReferences());
+    }
+
+    #[Then('no line is matched')]
+    public function noLineIsMatched(): void
+    {
+        Assert::assertSame([], $this->matchedReferences());
+    }
+
+    #[Then('that transaction\'s provenance is the statement')]
+    public function theTransactionIsProvenancedToTheStatement(): void
+    {
+        $net = $this->ingestedStatement()->recordedTransaction()->expect('The statement recorded no transaction.');
+
+        Assert::assertSame(ProvenanceType::LenderStatement, $net->provenance->type);
+        Assert::assertSame($this->ingestedStatement()->aggregateRootId()->value, $net->provenance->reference);
+    }
+
+    #[Then('the statement has no discrepancies')]
+    public function theStatementHasNoDiscrepancies(): void
+    {
+        Assert::assertSame([], $this->ingestedStatement()->discrepancies());
+        Assert::assertTrue($this->ingestedStatement()->isReconciled());
+    }
+
+    #[Then('nothing else is flagged')]
+    public function nothingElseIsFlagged(): void
+    {
+        $discrepancies = $this->ingestedStatement()->discrepancies();
+
+        Assert::assertCount(Iter\count($this->namedDiscrepancies), $discrepancies);
+        Assert::assertSame(
+            [],
+            Vec\filter(
+                $discrepancies,
+                fn(LenderStatementDiscrepancy $discrepancy): bool => !Iter\contains(
+                    $this->namedDiscrepancies,
+                    $discrepancy,
+                ),
+            ),
+            'The statement flags a discrepancy no step named.',
+        );
+    }
+
+    #[Then('the statement flags :ref as an unmatched line')]
+    public function theStatementFlagsAnUnmatchedLine(string $ref): void
+    {
+        $flagged = $this->flagged(LenderStatementDiscrepancyKind::UnmatchedLine, $ref);
+
+        Assert::assertTrue($flagged->against->isNone(), 'An unmatched line has no ledger figure to set beside.');
+    }
+
+    #[Then('the statement flags :ref as an amount mismatch of :stated GBP against :ledger GBP')]
+    public function theStatementFlagsAnAmountMismatch(string $ref, string $stated, string $ledger): void
+    {
+        $flagged = $this->flagged(LenderStatementDiscrepancyKind::AmountMismatch, $ref);
+
+        Assert::assertTrue($flagged->stated->isEqualTo(self::gbp($stated)), "The line states {$flagged->stated}.");
+        Assert::assertTrue(
+            $flagged->against->isSomeAnd(static fn(Money $against): bool => $against->isEqualTo(self::gbp($ledger))),
+            "The ledger figure is not {$ledger} GBP.",
+        );
+    }
+
+    #[Then('the statement flags a net mismatch of :net GBP against :total GBP')]
+    public function theStatementFlagsANetMismatch(string $net, string $total): void
+    {
+        $flagged = $this->flagged(LenderStatementDiscrepancyKind::NetMismatch, null);
+
+        Assert::assertTrue($flagged->stated->isEqualTo(self::gbp($net)), "The statement nets to {$flagged->stated}.");
+        Assert::assertTrue(
+            $flagged->against->isSomeAnd(static fn(Money $against): bool => $against->isEqualTo(self::gbp($total))),
+            "The lines do not add up to {$total} GBP.",
+        );
+    }
+
+    #[Then('the statement nets to zero and records no transaction')]
+    public function theStatementNetsToZero(): void
+    {
+        Assert::assertTrue($this->ingestedStatement()->nettedToZero());
+        Assert::assertTrue($this->ingestedStatement()->recordedTransaction()->isNone());
+        Assert::assertSame([], $this->lenderTransactions);
+    }
+
+    /**
+     * The reference ids of the lines the statement matched, in statement order.
+     *
+     * @return list<string>
+     */
+    private function matchedReferences(): array
+    {
+        return Vec\map(
+            $this->ingestedStatement()->matchedLines(),
+            static fn(LenderStatementLine $line): string => $line->reference->id,
+        );
+    }
+
+    private function ingestedStatement(): LenderStatement
+    {
+        return $this->ingested ?? throw new RuntimeException('No statement has been taken in.');
+    }
+
+    /** The one discrepancy of this kind the statement flags, for the reference when it names one. */
+    private function flagged(LenderStatementDiscrepancyKind $kind, ?string $ref): LenderStatementDiscrepancy
+    {
+        $flagged = Vec\filter(
+            $this->ingestedStatement()->discrepancies(),
+            static fn(LenderStatementDiscrepancy $discrepancy): bool => (
+                $discrepancy->kind === $kind
+                && (
+                    $ref === null
+                    || $discrepancy->reference->isSomeAnd(static fn(ExternalRef $line): bool => $line->id === $ref)
+                )
+            ),
+        );
+
+        Assert::assertCount(1, $flagged, "The statement does not flag exactly one {$kind->value}.");
+
+        $discrepancy = Vec\values($flagged)[0];
+
+        if (!Iter\contains($this->namedDiscrepancies, $discrepancy)) {
+            $this->namedDiscrepancies[] = $discrepancy;
+        }
+
+        return $discrepancy;
+    }
+
     private static function policy(): DefaultPostingPolicy
     {
         return new DefaultPostingPolicy(new SingleBank('main'));
     }
 
-    private function fund(string $lender, string $amount, string $order, string $provider): void
-    {
+    private function fund(
+        string $lender,
+        string $amount,
+        string $order,
+        string $provider,
+        string $reference = 'adv_1',
+    ): void {
         $this->refusal = null;
         $this->producedBefore = 0;
 
@@ -411,7 +634,7 @@ final class LenderAdvancesContext implements Context
                     Provider::fromString($lender),
                     new Vector([OrderId::fromString($order)]),
                     self::gbp($amount),
-                    new ExternalRef(Provider::fromString($provider), 'advance', 'adv_1'),
+                    new ExternalRef(Provider::fromString($provider), 'advance', $reference),
                     $this->nextTransactionId(),
                     $this->nextInstant(),
                 ),

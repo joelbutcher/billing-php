@@ -45,6 +45,7 @@ Written by a message serializer in the `__aggregate_root_id_type` header. Declar
 | `billing.ledger_id` | `LedgerId` | Ledger |
 | `billing.lender_advance_id` | `LenderAdvanceId` | Financing |
 | `billing.settlement_id` | `SettlementId` | Settlement |
+| `billing.lender_statement_id` | `LenderStatementId` | Financing |
 | `billing.agency_placement_id` | `AgencyPlacementId` | Ledger |
 | `billing.principal_terms_id` | `PrincipalTermsId` | Ledger |
 
@@ -63,6 +64,7 @@ Written by `EventSourcedAggregateRootRepository` in the `__aggregate_root_type` 
 | `billing.customer_balance` | `CustomerBalance` | CustomerBalance |
 | `billing.ledger` | `Ledger` | Ledger |
 | `billing.lender_advance` | `LenderAdvance` | Financing |
+| `billing.lender_statement` | `LenderStatement` | Financing |
 | `billing.settlement` | `Settlement` | Settlement |
 | `billing.agency_placement` | `AgencyPlacement` | Ledger |
 | `billing.principal_terms` | `PrincipalTerms` | Ledger |

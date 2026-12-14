@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Tests\Unit\Ledger;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use InvalidArgumentException;
+use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderPayment;
@@ -103,6 +104,40 @@ final class LenderSettlementTransactionFactoryTest extends TestCase
             '',
             Instant::of(1_750_000_000),
         );
+    }
+
+    #[Test]
+    public function aSettlementTakesAGivenProvenance(): void
+    {
+        $provenance = new Provenance(ProvenanceType::LenderStatement, 'lst_1');
+
+        $transaction = LenderSettlementTransactionFactory::forSettlement(
+            TransactionId::fromString('txn-settle-1'),
+            Provider::fromString('acme_lender'),
+            Money::of('970.00', 'GBP'),
+            'STMT-2026-11',
+            Instant::of(1_750_000_000),
+            $provenance,
+        );
+
+        self::assertSame($provenance, $transaction->provenance);
+    }
+
+    #[Test]
+    public function aPaymentTakesAGivenProvenance(): void
+    {
+        $provenance = new Provenance(ProvenanceType::LenderStatement, 'lst_1');
+
+        $transaction = LenderSettlementTransactionFactory::forPayment(
+            TransactionId::fromString('txn-pay-1'),
+            Provider::fromString('acme_lender'),
+            Money::of('600.00', 'GBP'),
+            'STMT-2026-11',
+            Instant::of(1_750_000_000),
+            $provenance,
+        );
+
+        self::assertSame($provenance, $transaction->provenance);
     }
 
     #[Test]

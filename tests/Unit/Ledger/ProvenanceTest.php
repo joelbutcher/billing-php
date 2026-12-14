@@ -24,6 +24,7 @@ final class ProvenanceTest extends TestCase
         self::assertSame('customer_balance', ProvenanceType::CustomerBalance->value);
         self::assertSame('manual', ProvenanceType::Manual->value);
         self::assertSame('lender_advance', ProvenanceType::LenderAdvance->value);
+        self::assertSame('lender_statement', ProvenanceType::LenderStatement->value);
     }
 
     #[Test]

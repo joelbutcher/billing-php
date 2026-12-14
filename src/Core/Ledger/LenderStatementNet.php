@@ -7,6 +7,10 @@ namespace JoelButcher\Billing\Core\Ledger;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use InvalidArgumentException;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
+use JoelButcher\Billing\Contracts\Financing\LenderStatementReport;
+use JoelButcher\Billing\Contracts\Ledger\Provenance;
+use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Shared\Provider;
@@ -22,9 +26,11 @@ use function Superscript\Monads\Option\Some;
  * `lender_payment` for the same figure unsigned; a net of exactly zero moves no money,
  * so it records nothing and says so, for the caller to note the statement as reconciled.
  *
- * The lender's figure is taken as given: the core does not check it against the advances
- * on the statement. Build one per statement and record {@see transaction()} when it is
- * there.
+ * The lender's figure is taken as given here: {@see of()} does not check it against the
+ * advances on the statement, and books it as a manual entry. {@see fromStatement()} books
+ * the net of a `LenderStatement` aggregate with a `lender_statement` provenance pointing
+ * back to it, and that aggregate is the path that checks the figure line by line. Build
+ * one per statement and record {@see transaction()} when it is there.
  */
 final readonly class LenderStatementNet
 {
@@ -47,11 +53,53 @@ final readonly class LenderStatementNet
         string $statementReference,
         Instant $at,
     ): self {
-        // Checked before the zero case, so a statement with no reference is refused whichever way it netted.
+        // Checked before the provenance is built and before the zero case, so a statement with no
+        // reference is refused with this message whichever way it netted.
         if ($statementReference === '') {
             throw new InvalidArgumentException('A lender statement needs a reference.');
         }
 
+        return self::book(
+            $transactionId,
+            $lender,
+            $net,
+            $statementReference,
+            $at,
+            new Provenance(ProvenanceType::Manual, $statementReference),
+        );
+    }
+
+    /**
+     * Books the net of a statement the core holds, so the ledger entry points back to the
+     * statement it came from. The sign rules are those of {@see of()}; the lender, net,
+     * reference and date are the report's own. The report already refuses an empty reference.
+     */
+    public static function fromStatement(
+        TransactionId $transactionId,
+        LenderStatementId $statementId,
+        LenderStatementReport $report,
+    ): self {
+        return self::book(
+            $transactionId,
+            $report->lender,
+            $report->net,
+            $report->reference,
+            $report->issuedAt,
+            new Provenance(ProvenanceType::LenderStatement, $statementId->value),
+        );
+    }
+
+    /**
+     * The shared sign rules. The caller has already vouched for a non-empty reference.
+     */
+    private static function book(
+        TransactionId $transactionId,
+        Provider $lender,
+        Money $net,
+        string $statementReference,
+        Instant $at,
+        Provenance $provenance,
+    ): self {
         if ($net->isZero()) {
             return new self(None());
         }
@@ -64,6 +112,7 @@ final readonly class LenderStatementNet
                     $net,
                     $statementReference,
                     $at,
+                    $provenance,
                 )
                 : LenderSettlementTransactionFactory::forPayment(
                     $transactionId,
@@ -71,6 +120,7 @@ final readonly class LenderStatementNet
                     $net->negated(),
                     $statementReference,
                     $at,
+                    $provenance,
                 ),
         ));
     }

@@ -2,7 +2,8 @@ Feature: Lender statements
   A lender sends a statement: the net it settles and the lines that make that net up. The
   core takes it in line by line against the advances, commissions, clawbacks and refunds it
   already recorded. A line that matches is matched, a line nothing records is flagged, a
-  line that moves a different figure from the recorded fact is flagged with both figures,
+  line that moves a different figure from the recorded fact is flagged with both figures
+  and is not matched,
   and a net its own lines do not add up to is flagged too. The net is booked whatever is
   flagged, because that money really moved, and the disagreement is raised beside it.
 
@@ -38,6 +39,7 @@ Feature: Lender statements
       | reference | amount  |
       | END-1     | -799.50 |
     Then the statement flags "END-1" as an amount mismatch of "-799.50" GBP against "-800.00" GBP
+    And no line is matched
     And nothing else is flagged
     And the ledger has a "lender_payment" transaction of "799.50" GBP
 

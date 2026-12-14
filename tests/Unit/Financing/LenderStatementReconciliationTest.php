@@ -89,8 +89,8 @@ final class LenderStatementReconciliationTest extends TestCase
     public function anEarlyEndingSumsItsFactsUnderOneReference(): void
     {
         $facts = [
-            self::fact(new RefundToLender(), '799.50', 'END-1'),
-            self::fact(new AdvanceClawback(), '0.50', 'END-1'),
+            self::fact(new RefundToLender(), '799.50', 'END-1', txnId: 'txn-END-1-refund'),
+            self::fact(new AdvanceClawback(), '0.50', 'END-1', txnId: 'txn-END-1-clawback'),
         ];
 
         $reconciled = self::reconcile(self::report('-800.00', self::line('END-1', '-800.00')), ...$facts);
@@ -102,7 +102,7 @@ final class LenderStatementReconciliationTest extends TestCase
         $line = self::line('END-1', '-799.50');
         $short = self::reconcile(self::report('-799.50', $line), ...$facts);
 
-        self::assertCount(1, $short->matched);
+        self::assertSame([], $short->matched);
         self::assertCount(1, $short->discrepancies);
         self::assertTrue($short->discrepancies[0]->equals(LenderStatementDiscrepancy::amountMismatch($line, Money::of(
             '-800.00',
@@ -249,9 +249,48 @@ final class LenderStatementReconciliationTest extends TestCase
             Money::of('1000.00', 'GBP'),
             Money::of('1190.00', 'GBP'),
         )));
-        self::assertCount(2, $result->matched);
-        self::assertTrue($result->matched[0]->equals($first));
-        self::assertTrue($result->matched[1]->equals($third));
+        self::assertCount(1, $result->matched);
+        self::assertTrue($result->matched[0]->equals($third));
+    }
+
+    #[Test]
+    public function anAmountMismatchIsNotMatched(): void
+    {
+        $line = self::line('ADV-1', '900.00');
+
+        $result = self::reconcile(self::report('900.00', $line), self::fact(new LenderAdvance(), '800.00', 'ADV-1'));
+
+        self::assertSame([], $result->matched);
+        self::assertCount(1, $result->discrepancies);
+        self::assertTrue($result->discrepancies[0]->equals(LenderStatementDiscrepancy::amountMismatch($line, Money::of(
+            '800.00',
+            'GBP',
+        ))));
+        self::assertFalse($result->isReconciled());
+    }
+
+    #[Test]
+    public function theSameKnownTransactionTwiceIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Every known transaction must be distinct.');
+
+        $advance = self::fact(new LenderAdvance(), '450.00', 'ADV-1');
+
+        self::reconcile(self::report('900.00', self::line('ADV-1', '900.00')), $advance, $advance);
+    }
+
+    #[Test]
+    public function distinctTransactionsUnderOneReferenceAreNotADuplicate(): void
+    {
+        $result = self::reconcile(
+            self::report('900.00', self::line('ADV-1', '900.00')),
+            self::fact(new LenderAdvance(), '450.00', 'ADV-1', txnId: 'txn-a'),
+            self::fact(new LenderAdvance(), '450.00', 'ADV-1', txnId: 'txn-b'),
+        );
+
+        self::assertCount(1, $result->matched);
+        self::assertTrue($result->isReconciled());
     }
 
     #[Test]
@@ -328,9 +367,10 @@ final class LenderStatementReconciliationTest extends TestCase
         string $refType = 'lender_advance',
         string $lender = 'acme_lender',
         string $currency = 'GBP',
+        ?string $txnId = null,
     ): Transaction {
         return new Transaction(
-            TransactionId::fromString('txn-' . $refId),
+            TransactionId::fromString($txnId ?? 'txn-' . $refId),
             $type,
             Money::of($amount, $currency),
             new ExternalRef(Provider::fromString($lender), $refType, $refId),

@@ -29,7 +29,8 @@ interface LenderStatementAggregateRoot extends AggregateRoot
     public function issuedAt(): Instant;
 
     /**
-     * The lines whose reference matched a known Transaction, in statement order.
+     * The lines whose figure agrees with the known facts under their reference, in
+     * statement order. A line whose figure differs is an amount mismatch, not matched.
      *
      * @return list<LenderStatementLine>
      */

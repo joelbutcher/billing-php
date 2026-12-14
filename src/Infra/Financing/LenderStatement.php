@@ -70,7 +70,8 @@ final class LenderStatement implements LenderStatementAggregateRoot
      * recorded as a discrepancy.
      *
      * @throws \InvalidArgumentException when a known transaction belongs to another lender, is in another
-     *         currency or is not a lender advance fact, raised by {@see LenderStatementReconciliation::reconcile()}
+     *         currency, is not a lender advance fact or is handed in twice, raised by
+     *         {@see LenderStatementReconciliation::reconcile()}
      */
     public static function ingest(IngestLenderStatement $command): self
     {

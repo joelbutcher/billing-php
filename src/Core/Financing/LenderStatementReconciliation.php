@@ -20,6 +20,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\CommissionClawback;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderAdvance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToLender;
 use JoelButcher\Billing\Core\Ledger\LenderStatementNet;
+use Psl\Iter;
 use Psl\Vec;
 
 /**
@@ -27,16 +28,22 @@ use Psl\Vec;
  * already holds. It queries nothing, reads no clock and generates no id: the net
  * transaction's id is passed in, and everything known arrives in {@see LenderStatementFacts}.
  *
- * Each known fact must belong to the statement's lender, so a line is matched on its
+ * Each known fact must belong to the statement's lender, so a line is found by its
  * reference id alone: the provider is already the lender on both sides, and the reference
- * type is the lender's own labelling, which a statement need not repeat. A line is the
- * lender's single figure for one resource, so two facts sharing a reference id (an early
- * ending that refunds the lender and claws back an advance under one reference) are summed
- * under it before the line is compared.
+ * type is the consumer's own label for the fact, which a statement need not repeat. A line
+ * is the lender's single figure for one resource, so two facts sharing a reference id (an
+ * early ending that refunds the lender and claws back an advance under one reference) are
+ * summed under it before the line is compared.
  *
- * Every line either matches or raises an unmatched-line discrepancy, so none is silently
- * dropped. The declared net is booked whatever the discrepancies say: that money really
- * moved, and the disagreement is raised beside it rather than instead of it.
+ * Every line lands in exactly one bucket: matched when its signed figure equals the known
+ * facts' sum, an amount mismatch when the reference is known but the figure differs, or an
+ * unmatched line when nothing carries the reference. None is silently dropped, and a line
+ * that moves a different figure never passes as matched. This deliberately differs from
+ * Settlement, where a mismatched line is still matched because it owes its fee fact; a
+ * statement line has no such side effect, so matching it would only hide the disagreement.
+ *
+ * The declared net is booked whatever the discrepancies say: that money really moved, and
+ * the disagreement is raised beside it rather than instead of it.
  */
 final class LenderStatementReconciliation
 {
@@ -47,7 +54,7 @@ final class LenderStatementReconciliation
      * leaves the aggregate untouched.
      *
      * @throws InvalidArgumentException when a known transaction is another lender's, is in another
-     *     currency, or is not a lender advance fact (broken wiring)
+     *     currency, is not a lender advance fact, or is handed in twice (broken wiring)
      */
     public static function reconcile(
         LenderStatementId $id,
@@ -75,13 +82,15 @@ final class LenderStatementReconciliation
                 continue;
             }
 
-            $matched[] = $line;
-
             $ledger = self::signedTotal($known, $report->net);
 
             if (!$line->amount->isEqualTo($ledger)) {
                 $discrepancies[] = LenderStatementDiscrepancy::amountMismatch($line, $ledger);
+
+                continue;
             }
+
+            $matched[] = $line;
         }
 
         // Last, and deliberately: everything wrong WITH a line is raised before the
@@ -101,9 +110,10 @@ final class LenderStatementReconciliation
      * Refuse a known transaction the statement cannot be reconciled against, before anything is built.
      *
      * Each is the caller wiring the facts wrongly, not a business outcome, so it is an exception
-     * rather than a discrepancy. A transaction of another lender would be matched on its reference id
+     * rather than a discrepancy. A transaction of another lender would be found by its reference id
      * alone and could settle a line it has nothing to do with; one in another currency could not be
-     * summed with the line; and one outside the lender advance types has no direction to sum by.
+     * summed with the line; one outside the lender advance types has no direction to sum by; and the
+     * same transaction handed in twice would be summed twice and raise a false amount mismatch.
      *
      * @throws InvalidArgumentException
      */
@@ -121,6 +131,12 @@ final class LenderStatementReconciliation
             if (self::paidByLender($transaction->type) === null) {
                 throw new InvalidArgumentException('A known transaction must be a lender advance fact.');
             }
+        }
+
+        $ids = Vec\map($facts->known, static fn(Transaction $transaction): string => $transaction->id->value);
+
+        if (Iter\count(Vec\unique($ids)) !== Iter\count($ids)) {
+            throw new InvalidArgumentException('Every known transaction must be distinct.');
         }
     }
 

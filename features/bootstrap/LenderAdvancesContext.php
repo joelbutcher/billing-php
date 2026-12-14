@@ -80,6 +80,14 @@ final class LenderAdvancesContext implements Context
 
     private ?LenderStatement $ingested = null;
 
+    /**
+     * The reference ids of the lines the taken-in statement stated, in order, so a step can
+     * name which lines matched rather than only how many.
+     *
+     * @var list<string>
+     */
+    private array $statedReferences = [];
+
     private int $sequence = 0;
 
     /**
@@ -428,6 +436,9 @@ final class LenderAdvancesContext implements Context
     public function theStatementIsTakenIn(string $lender, string $statement, string $net, TableNode $lines): void
     {
         $provider = Provider::fromString($lender);
+        $this->statedReferences = Vec\map($lines->getHash(), static fn(
+            array $row,
+        ): string => Type\non_empty_string()->coerce($row['reference'] ?? null));
 
         $this->ingested = LenderStatement::ingest(
             new IngestLenderStatement(
@@ -464,7 +475,14 @@ final class LenderAdvancesContext implements Context
     #[Then('both lines are matched')]
     public function bothLinesAreMatched(): void
     {
-        Assert::assertCount(2, $this->ingestedStatement()->matchedLines());
+        Assert::assertCount(2, $this->statedReferences, 'The statement did not state two lines.');
+        Assert::assertSame($this->statedReferences, $this->matchedReferences());
+    }
+
+    #[Then('no line is matched')]
+    public function noLineIsMatched(): void
+    {
+        Assert::assertSame([], $this->matchedReferences());
     }
 
     #[Then('that transaction\'s provenance is the statement')]
@@ -527,6 +545,19 @@ final class LenderAdvancesContext implements Context
         Assert::assertTrue($this->ingestedStatement()->nettedToZero());
         Assert::assertTrue($this->ingestedStatement()->recordedTransaction()->isNone());
         Assert::assertSame([], $this->lenderTransactions);
+    }
+
+    /**
+     * The reference ids of the lines the statement matched, in statement order.
+     *
+     * @return list<string>
+     */
+    private function matchedReferences(): array
+    {
+        return Vec\map(
+            $this->ingestedStatement()->matchedLines(),
+            static fn(LenderStatementLine $line): string => $line->reference->id,
+        );
     }
 
     private function ingestedStatement(): LenderStatement

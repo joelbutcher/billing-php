@@ -9,9 +9,10 @@ use JoelButcher\Billing\Contracts\Financing\LenderStatementLine;
 use JoelButcher\Billing\Core\Financing\LenderStatementPayloads;
 
 /**
- * A statement line matched what the ledger already knows, by reference and by amount. The
- * event carries the whole line so it reads on its own, without the ingested snapshot beside
- * it. A line that does not match never records this fact: it raises
+ * A statement line matched what the ledger already knows: its reference is known and its
+ * signed figure equals the known facts' sum. The event carries the whole line so it reads on
+ * its own, without the ingested snapshot beside it. A line that does not match, whether its
+ * reference is unknown or its figure differs, never records this fact: it raises
  * {@see LenderStatementDiscrepancyDetected} instead, so no line is silently dropped.
  */
 final class LenderStatementLineMatched implements SerializablePayload

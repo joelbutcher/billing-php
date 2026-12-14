@@ -131,6 +131,84 @@ final class LenderStatementTest extends TestCase
     }
 
     #[Test]
+    public function aLineWhoseFigureDisagreesIsAnAmountMismatchAndNotMatched(): void
+    {
+        $line = self::line('ADV-1', '900.00');
+        $report = self::report('900.00', $line);
+
+        self::scenario()
+            ->whenCreating(static fn(): LenderStatement => self::ingest($report, self::fact(
+                new LenderAdvance(),
+                '800.00',
+                'ADV-1',
+            )))
+            ->then(
+                new LenderStatementIngested($report),
+                new LenderStatementDiscrepancyDetected(LenderStatementDiscrepancy::amountMismatch($line, Money::of(
+                    '800.00',
+                    'GBP',
+                ))),
+                new LenderStatementNetRecorded(self::netTransaction('900.00')),
+            )
+            ->andState(static function (LenderStatement $statement): void {
+                self::assertSame([], $statement->matchedLines());
+                self::assertFalse($statement->isReconciled());
+            });
+    }
+
+    #[Test]
+    public function replayRebuildsTheReadMethodsInRecordedOrder(): void
+    {
+        $first = self::line('ADV-1', '900.00');
+        $second = self::line('CLW-1', '-400.00');
+        $short = self::line('ADV-2', '300.00');
+        $unmatched = self::line('FEE-1', '-10.00');
+        $report = self::report('700.00', $first, $short, $second, $unmatched);
+        $amountMismatch = LenderStatementDiscrepancy::amountMismatch($short, Money::of('250.00', 'GBP'));
+        $unmatchedLine = LenderStatementDiscrepancy::unmatchedLine($unmatched);
+        $netMismatch = LenderStatementDiscrepancy::netMismatch(Money::of('700.00', 'GBP'), Money::of('790.00', 'GBP'));
+
+        self::scenario()
+            ->given(
+                new LenderStatementIngested($report),
+                new LenderStatementLineMatched($first),
+                new LenderStatementLineMatched($second),
+                new LenderStatementDiscrepancyDetected($amountMismatch),
+                new LenderStatementDiscrepancyDetected($unmatchedLine),
+                new LenderStatementDiscrepancyDetected($netMismatch),
+                new LenderStatementNetRecorded(self::netTransaction('700.00')),
+            )
+            ->thenState(static function (LenderStatement $statement) use (
+                $first,
+                $second,
+                $amountMismatch,
+                $unmatchedLine,
+                $netMismatch,
+            ): void {
+                self::assertTrue($statement->lender()->equals(Provider::fromString('acme_lender')));
+                self::assertSame('STMT-2026-11', $statement->reference());
+                self::assertTrue($statement->net()->isEqualTo(Money::of('700.00', 'GBP')));
+                self::assertTrue($statement->issuedAt()->isEqualTo(Instant::of(self::ISSUED_AT)));
+
+                $matched = $statement->matchedLines();
+                self::assertCount(2, $matched);
+                self::assertTrue($matched[0]->equals($first));
+                self::assertTrue($matched[1]->equals($second));
+
+                $discrepancies = $statement->discrepancies();
+                self::assertCount(3, $discrepancies);
+                self::assertTrue($discrepancies[0]->equals($amountMismatch));
+                self::assertTrue($discrepancies[1]->equals($unmatchedLine));
+                self::assertTrue($discrepancies[2]->equals($netMismatch));
+                self::assertFalse($statement->isReconciled());
+
+                $net = $statement->recordedTransaction()->expect('the replayed net was recorded');
+                self::assertTrue($net->equals(self::netTransaction('700.00')));
+                self::assertFalse($statement->nettedToZero());
+            });
+    }
+
+    #[Test]
     public function aZeroNetRecordsNettedToZero(): void
     {
         $report = self::report('0.00', self::line('ADV-1', '400.00'), self::line('CLW-1', '-400.00'));
@@ -241,5 +319,19 @@ final class LenderStatementTest extends TestCase
                 self::fact(new Fee(), '10.00', 'FEE-1'),
             ))
             ->thenFailsWith(InvalidArgumentException::class, 'must be a lender advance fact');
+    }
+
+    #[Test]
+    public function theSameKnownTransactionTwiceIsRefused(): void
+    {
+        $advance = self::fact(new LenderAdvance(), '450.00', 'ADV-1');
+
+        self::scenario()
+            ->whenCreating(static fn(): LenderStatement => self::ingest(
+                self::report('900.00', self::line('ADV-1', '900.00')),
+                $advance,
+                $advance,
+            ))
+            ->thenFailsWith(InvalidArgumentException::class, 'must be distinct');
     }
 }

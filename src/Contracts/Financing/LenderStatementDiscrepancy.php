@@ -39,8 +39,9 @@ final readonly class LenderStatementDiscrepancy
     }
 
     /**
-     * A statement line that matched a known Transaction by reference but states a
-     * different amount than the ledger recorded. Both figures travel with the fact.
+     * A statement line whose reference a known Transaction carries, but which states a
+     * different amount than the ledger recorded, so it is not matched. Both figures
+     * travel with the fact.
      */
     public static function amountMismatch(LenderStatementLine $line, Money $ledger): self
     {

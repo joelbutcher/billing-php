@@ -74,7 +74,7 @@ final class MeteredUsageContext implements Context
         $this->lineRefusal = null;
     }
 
-    #[When(':quantity units of :unit at :rate GBP each are billed on it')]
+    #[When(':quantity :unit at :rate GBP each are billed on it')]
     public function unitsAreBilled(int $quantity, string $unit, string $rate): void
     {
         $unitAmount = Money::of($rate, 'GBP');
@@ -82,7 +82,7 @@ final class MeteredUsageContext implements Context
         $this->bill($quantity, $unit, $unitAmount, $unitAmount->multipliedBy($quantity));
     }
 
-    #[When('the usage invoice is placed')]
+    #[When('the usage invoice is issued')]
     public function theUsageInvoiceIsPlaced(): void
     {
         if ($this->lineRefusal !== null) {
@@ -92,7 +92,7 @@ final class MeteredUsageContext implements Context
         $this->requireInvoice()->place(Instant::of(1_780_000_000));
     }
 
-    #[Then('the usage invoice asks for :amount GBP')]
+    #[Then('the usage invoice comes to :amount GBP')]
     public function theUsageInvoiceAsksFor(string $amount): void
     {
         if ($this->lineRefusal !== null) {
@@ -103,7 +103,7 @@ final class MeteredUsageContext implements Context
 
         $due = $this->requireInvoice()->amountDue()->expect('a placed invoice has an amount due');
 
-        self::assertMoney($amount, $due, 'the invoice to ask for');
+        self::assertMoney($amount, $due, 'the invoice to come to');
     }
 
     /** A pack bought by card is an ordinary top-up, naming the charge it can be paid back to. */
@@ -134,13 +134,13 @@ final class MeteredUsageContext implements Context
      * the balance documents for expiring credit under your own policy: a plain debit of the
      * pack's unused amount, which leaves the balance to choose.
      */
-    #[When('the consumer expires the unused :amount GBP credit pack, drawing on the pack\'s card money')]
+    #[When('the business expires the unused :amount GBP credit pack, using up the pack\'s card money')]
     public function theCreditPackExpiresUnused(string $amount): void
     {
         $this->requireBalance()->debit(Money::of($amount, 'GBP'));
     }
 
-    #[When('usage window :window is debited :amount GBP from the API customer\'s credit')]
+    #[When('usage window :window is paid :amount GBP from the API customer\'s credit')]
     public function aUsageWindowIsDebited(string $window, string $amount): void
     {
         $money = Money::of($amount, 'GBP');
@@ -174,9 +174,11 @@ final class MeteredUsageContext implements Context
         );
     }
 
-    #[Then('paying :amount GBP back to the card that bought the pack is refused as :reason')]
-    public function payingBackIsRefused(string $amount, string $reason): void
+    /** The balance's refusal for paying back more card money than the pack has left. */
+    #[Then('paying :amount GBP back to the card that bought the pack is refused, as more than the pack has left')]
+    public function payingBackIsRefused(string $amount): void
     {
+        $reason = 'exceeds_top_up';
         $this->requestWithdrawal($amount);
 
         if ($this->withdrawalRefusal !== $reason) {

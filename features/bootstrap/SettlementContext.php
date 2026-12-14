@@ -27,16 +27,19 @@ use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\DefaultPostingPolicy;
 use JoelButcher\Billing\Core\Ledger\TransactionTypeNames;
+use JoelButcher\Billing\Core\Settlement\SettlementEventNames;
 use JoelButcher\Billing\Infra\Settlement\Settlement;
 use JoelButcher\Billing\Testing\InMemory\SequentialIdGenerator;
+use Psl\Iter;
 
 /**
  * Acceptance steps for the Settlement context. Assembles a settlement
  * report line by line, ingests it through the production aggregate, and reads
- * the outcome — matched lines, recorded Fee/Payout Transactions and raised
- * discrepancies — off the aggregate's query surface. The declared payout
- * defaults to the lines' net (gross − fee) unless a scenario overrides it, which
- * is exactly how a genuine "the net disagrees" discrepancy is provoked.
+ * the outcome (matched lines, recorded fee and payout transactions and raised
+ * discrepancies) off the aggregate's query surface and the events it recorded.
+ * The declared payout defaults to the lines' net (gross less fee) unless a
+ * scenario overrides it, which is how a genuine "the payout doesn't match its
+ * lines" discrepancy is provoked.
  */
 final class SettlementContext implements Context
 {
@@ -81,7 +84,10 @@ final class SettlementContext implements Context
 
     private ?Settlement $settlement = null;
 
-    #[Given('a settlement report from provider :provider for payout :payout')]
+    /** @var list<non-empty-string> the names of the events ingesting the report recorded */
+    private array $recordedEventNames = [];
+
+    #[Given(':provider sends a report for payout :payout')]
     public function aSettlementReport(string $provider, string $payout): void
     {
         $this->provider = $provider;
@@ -93,22 +99,23 @@ final class SettlementContext implements Context
         $this->declaredOverride = null;
         $this->settled = [];
         $this->settlement = null;
+        $this->recordedEventNames = [];
     }
 
-    #[Given('it settles a :gross GBP charge :charge with a :fee GBP fee')]
+    #[Given('it includes a :gross GBP charge :charge, less a :fee GBP fee')]
     public function itSettlesACharge(string $gross, string $charge, string $fee): void
     {
         $this->addLine($charge, $gross, $fee);
     }
 
-    #[Given('it settles a :gross GBP charge :charge with a :fee GBP fee but declares a payout of :declared GBP')]
+    #[Given('it includes a :gross GBP charge :charge, less a :fee GBP fee, but says the payout is :declared GBP')]
     public function itSettlesAChargeButDeclares(string $gross, string $charge, string $fee, string $declared): void
     {
         $this->addLine($charge, $gross, $fee);
         $this->declaredOverride = Money::of($declared, 'GBP');
     }
 
-    #[Given('it settles a :gross GBP charge :charge with a :fee GBP fee, which the ledger recorded as :ledger GBP')]
+    #[Given('it includes a :gross GBP charge :charge, less a :fee GBP fee, which the books recorded as :ledger GBP')]
     public function itSettlesAChargeTheLedgerRecordedDifferently(
         string $gross,
         string $charge,
@@ -119,7 +126,7 @@ final class SettlementContext implements Context
         $this->ledgerAmounts[$charge] = Money::of($ledger, 'GBP');
     }
 
-    #[Given('it refunds :gross GBP against :reference, the gateway returning a :fee GBP fee')]
+    #[Given('it includes a :gross GBP refund :reference, with :fee GBP of fees handed back')]
     public function itRefundsAgainst(string $gross, string $reference, string $fee): void
     {
         // Signed as the payout file states it: a refund debits the merchant, and the
@@ -133,32 +140,31 @@ final class SettlementContext implements Context
         $this->known[$reference] ??= true;
     }
 
-    #[Given('it refunds :gross GBP against :reference, the gateway keeping its fee')]
+    #[Given('it includes a :gross GBP refund :reference, with the provider keeping its fee')]
     public function itRefundsAgainstKeepingTheFee(string $gross, string $reference): void
     {
         $this->itRefundsAgainst($gross, $reference, '0.00');
     }
 
-    #[Given('the ledger is still carrying an unsettled :amount GBP charge :charge')]
+    #[Given('the books have no record of charge :charge')]
+    public function theBooksHaveNoRecordOf(string $charge): void
+    {
+        $this->known[$charge] = false;
+    }
+
+    #[Given('the books are still waiting on a :amount GBP charge :charge to be paid out')]
     public function theLedgerIsStillCarryingAnUnsettledCharge(string $amount, string $charge): void
     {
         $this->outstanding[$charge] = Money::of($amount, 'GBP');
     }
 
-    #[When('the report is ingested')]
-    public function theReportIsIngested(): void
+    #[When('the merchant reconciles the report')]
+    public function theMerchantReconcilesTheReport(): void
     {
         $this->ingest();
     }
 
-    #[When('the report is ingested with no matching transaction for :charge')]
-    public function theReportIsIngestedWithNoMatchFor(string $charge): void
-    {
-        $this->known[$charge] = false;
-        $this->ingest();
-    }
-
-    #[Then('settlement line :charge is matched')]
+    #[Then('charge :charge is matched to the books')]
     public function settlementLineIsMatched(string $charge): void
     {
         $matched = $this
@@ -199,54 +205,51 @@ final class SettlementContext implements Context
         }
     }
 
-    /**
-     * Posts the ledger facts the report settled and every fact the settlement
-     * recorded through the production posting policy, then reads one account's
-     * net: debits minus credits. It is what shows a reversed movement ran the
-     * right way — posted forwards, it would leave the gateway's clearing short.
-     */
-    #[Then('posting the period nets :account to :amount GBP')]
-    public function postingThePeriodNets(string $account, string $amount): void
+    #[Then('posting the period clears :account')]
+    public function postingThePeriodClears(string $account): void
     {
-        $policy = new DefaultPostingPolicy();
-        $chart = new DefaultChartOfAccounts();
-        $net = Money::of('0.00', 'GBP');
+        $this->assertPostedNet($account, Money::of('0.00', 'GBP'));
+    }
 
-        foreach ([...$this->settled, ...$this->settlement()->recordedTransactions()] as $transaction) {
-            foreach ($policy->post($transaction, $chart)->lines as $line) {
-                if ($line->account->code !== $account) {
-                    continue;
-                }
+    /** Fees are an expense, so they sit as a debit. */
+    #[Then('posting the period books :amount GBP of fees to :account')]
+    public function postingThePeriodBooksFees(string $amount, string $account): void
+    {
+        $this->assertPostedNet($account, Money::of($amount, 'GBP'));
+    }
 
-                $net = $line->side === JournalSide::Debit ? $net->plus($line->amount) : $net->minus($line->amount);
-            }
-        }
+    /** Money out of a bank account is a credit to it. */
+    #[Then('posting the period takes :amount GBP out of :account')]
+    public function postingThePeriodTakesOut(string $amount, string $account): void
+    {
+        $this->assertPostedNet($account, Money::of($amount, 'GBP')->negated());
+    }
 
-        if (!$net->isEqualTo(Money::of($amount, 'GBP'))) {
-            throw new RuntimeException("Expected {$account} to net to GBP {$amount}, but it nets to {$net}.");
+    /** A negative payout: the provider takes money from the merchant's bank. */
+    #[Then('the provider takes :amount GBP back from the merchant instead of paying out')]
+    public function theProviderTakesMoneyBack(string $amount): void
+    {
+        $declared = $this->settlement()->declaredPayout();
+
+        if (!$declared->isEqualTo(Money::of($amount, 'GBP')->negated())) {
+            throw new RuntimeException(
+                "Expected the settlement to declare a payout of GBP -{$amount}, but it declares {$declared}.",
+            );
         }
     }
 
-    #[Then('the settlement declares a payout of :amount GBP')]
-    public function theSettlementDeclaresAPayoutOf(string $amount): void
-    {
-        if (!$this->settlement()->declaredPayout()->isEqualTo(Money::of($amount, 'GBP'))) {
-            throw new RuntimeException("Expected the settlement to declare a payout of GBP {$amount}.");
-        }
-    }
-
-    #[Then('no settlement discrepancy is raised')]
-    public function noDiscrepancyIsRaised(): void
+    #[Then('no discrepancy is flagged')]
+    public function noDiscrepancyIsFlagged(): void
     {
         if (!$this->settlement()->isReconciled()) {
             throw new RuntimeException('Expected the settlement to reconcile with no discrepancy.');
         }
     }
 
-    #[Then('a :name fact is raised for line :charge')]
-    public function aDiscrepancyFactIsRaisedForLine(string $name, string $charge): void
+    #[Then('charge :charge is flagged as unknown to the books')]
+    public function theChargeIsFlaggedAsUnknown(string $charge): void
     {
-        $this->assertDiscrepancyFactRaised($name);
+        $this->assertDiscrepancyRecorded();
         $target = $this->charge($charge);
 
         foreach ($this->settlement()->discrepancies() as $discrepancy) {
@@ -263,13 +266,13 @@ final class SettlementContext implements Context
             }
         }
 
-        throw new RuntimeException("Expected a {$name} fact for the unmatched line {$charge}.");
+        throw new RuntimeException("Expected a discrepancy for the unmatched line {$charge}.");
     }
 
-    #[Then('a :name fact is raised for the amount of line :charge')]
-    public function anAmountMismatchFactIsRaisedForLine(string $name, string $charge): void
+    #[Then('charge :charge is flagged because its amount differs from the books')]
+    public function theChargeIsFlaggedForItsAmount(string $charge): void
     {
-        $this->assertDiscrepancyFactRaised($name);
+        $this->assertDiscrepancyRecorded();
         $target = $this->charge($charge);
 
         foreach ($this->settlement()->discrepancies() as $discrepancy) {
@@ -286,13 +289,13 @@ final class SettlementContext implements Context
             }
         }
 
-        throw new RuntimeException("Expected a {$name} amount-mismatch fact for line {$charge}.");
+        throw new RuntimeException("Expected an amount-mismatch discrepancy for line {$charge}.");
     }
 
-    #[Then('a :name fact is raised for unsettled charge :charge')]
-    public function anUnsettledTransactionFactIsRaisedForCharge(string $name, string $charge): void
+    #[Then('charge :charge is flagged as never paid out')]
+    public function theChargeIsFlaggedAsNeverPaidOut(string $charge): void
     {
-        $this->assertDiscrepancyFactRaised($name);
+        $this->assertDiscrepancyRecorded();
         $target = $this->charge($charge);
 
         foreach ($this->settlement()->discrepancies() as $discrepancy) {
@@ -309,13 +312,13 @@ final class SettlementContext implements Context
             }
         }
 
-        throw new RuntimeException("Expected a {$name} unsettled-transaction fact for charge {$charge}.");
+        throw new RuntimeException("Expected an unsettled-transaction discrepancy for charge {$charge}.");
     }
 
-    #[Then('a :name fact is raised for payout :payout')]
-    public function aDiscrepancyFactIsRaisedForPayout(string $name, string $payout): void
+    #[Then("payout :payout is flagged because its lines don't add up to it")]
+    public function thePayoutIsFlagged(string $payout): void
     {
-        $this->assertDiscrepancyFactRaised($name);
+        $this->assertDiscrepancyRecorded();
 
         if (!$this->settlement()->payout()->equals($this->payoutRef($payout))) {
             throw new RuntimeException("The settlement under test is not for payout {$payout}.");
@@ -327,7 +330,34 @@ final class SettlementContext implements Context
             }
         }
 
-        throw new RuntimeException("Expected a {$name} payout-mismatch fact for payout {$payout}.");
+        throw new RuntimeException("Expected a payout-mismatch discrepancy for payout {$payout}.");
+    }
+
+    /**
+     * Posts the ledger facts the report settled and every fact the settlement
+     * recorded through the production posting policy, then checks one account's
+     * net: debits less credits. It is what shows a reversed movement ran the
+     * right way. Posted forwards, it would leave the gateway's clearing short.
+     */
+    private function assertPostedNet(string $account, Money $expected): void
+    {
+        $policy = new DefaultPostingPolicy();
+        $chart = new DefaultChartOfAccounts();
+        $net = Money::of('0.00', 'GBP');
+
+        foreach ([...$this->settled, ...$this->settlement()->recordedTransactions()] as $transaction) {
+            foreach ($policy->post($transaction, $chart)->lines as $line) {
+                if ($line->account->code !== $account) {
+                    continue;
+                }
+
+                $net = $line->side === JournalSide::Debit ? $net->plus($line->amount) : $net->minus($line->amount);
+            }
+        }
+
+        if (!$net->isEqualTo($expected)) {
+            throw new RuntimeException("Expected {$account} to net to {$expected}, but it nets to {$net}.");
+        }
     }
 
     private function addLine(string $charge, string $gross, string $fee): void
@@ -338,8 +368,8 @@ final class SettlementContext implements Context
             Money::of($gross, 'GBP'),
             Money::of($fee, 'GBP'),
         );
-        // A settled line is matchable by default; a scenario removes the match
-        // explicitly via "…with no matching transaction for X".
+        // A settled line is matchable by default. A scenario removes the match
+        // explicitly with "the books have no record of charge X".
         $this->known[$charge] ??= true;
     }
 
@@ -400,6 +430,10 @@ final class SettlementContext implements Context
             new SequentialIdGenerator(),
             ReconciliationFacts::of(...$known)->outstanding(...$outstanding),
         );
+
+        foreach ($this->settlement->releaseEvents() as $event) {
+            $this->recordedEventNames[] = SettlementEventNames::MAP[$event::class];
+        }
     }
 
     private function netOfLines(): Money
@@ -413,18 +447,12 @@ final class SettlementContext implements Context
         return $net;
     }
 
-    private function assertDiscrepancyFactRaised(string $name): void
+    /** Ingesting the report recorded at least one discrepancy event. */
+    private function assertDiscrepancyRecorded(): void
     {
-        foreach ($this->settlement()->discrepancies() as $_) {
-            // The presence of any discrepancy proves the billing.settlement.discrepancy_detected
-            // fact was raised (the aggregate records one fact per discrepancy); the
-            // specific line/payout target is asserted by the caller.
-            if ($name === 'billing.settlement.discrepancy_detected') {
-                return;
-            }
+        if (!Iter\contains($this->recordedEventNames, 'billing.settlement.discrepancy_detected')) {
+            throw new RuntimeException('Expected billing.settlement.discrepancy_detected to be recorded.');
         }
-
-        throw new RuntimeException("Expected a {$name} fact to be raised.");
     }
 
     private function charge(string $id): ExternalRef

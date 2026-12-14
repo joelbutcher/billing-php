@@ -157,7 +157,7 @@ final class SaasSubscriptionsContext implements Context
         $this->itIsPlaced();
     }
 
-    #[Given('a renewal invoice is drafted')]
+    #[Given('the business starts a renewal invoice')]
     public function aRenewalInvoiceIsDrafted(): void
     {
         $this->draft(OrderOrigin::RecurringInvoice);
@@ -165,13 +165,16 @@ final class SaasSubscriptionsContext implements Context
         $this->invoiceId = $this->documentId;
     }
 
-    #[When('a plan change is drafted')]
+    #[When('the customer changes plan halfway through the month')]
+    #[When('the customer adds seats halfway through the month')]
+    #[When('the customer changes plan again')]
     public function aPlanChangeIsDrafted(): void
     {
         $this->draft(OrderOrigin::Adjustment);
     }
 
-    #[When('a cancellation credit note is drafted')]
+    #[When('the customer cancels halfway through the month')]
+    #[When('the customer cancels after three months')]
     public function aCancellationCreditNoteIsDrafted(): void
     {
         $this->draft(OrderOrigin::CreditNote);
@@ -194,6 +197,12 @@ final class SaasSubscriptionsContext implements Context
                 $taxed,
             ),
         );
+    }
+
+    #[When('it charges :line at :net GBP with no VAT')]
+    public function itChargesWithoutVat(string $line, string $net): void
+    {
+        $this->itCharges($line, $net, '0.00');
     }
 
     #[When('it charges :line at :gross GBP including :tax GBP of :code tax')]
@@ -230,7 +239,7 @@ final class SaasSubscriptionsContext implements Context
         );
     }
 
-    #[When('it charges :line at :gross GBP less a :percent percent coupon, plus :tax GBP of VAT')]
+    #[When('it charges :line at :gross GBP with a :percent percent coupon, plus :tax GBP of VAT')]
     public function itChargesWithACoupon(string $line, string $gross, string $percent, string $tax): void
     {
         $discount = Money::of($gross, 'GBP')->multipliedBy($percent)->dividedBy(100);
@@ -282,7 +291,7 @@ final class SaasSubscriptionsContext implements Context
         );
     }
 
-    #[When('it credits :net GBP of the :line line')]
+    #[When('it credits :net GBP for the unused :line time')]
     public function itCredits(string $net, string $line): void
     {
         $original = $this->originals[$line] ?? throw new RuntimeException("No line {$line} was charged.");
@@ -298,7 +307,7 @@ final class SaasSubscriptionsContext implements Context
         $this->originals[$line]['creditedTax'] = $original['creditedTax']->plus($taxes[0]->amount);
     }
 
-    #[Then('crediting :net GBP of the :line line is refused')]
+    #[Then('crediting :net GBP for the unused :line time is refused')]
     public function creditingIsRefused(string $net, string $line): void
     {
         try {
@@ -314,7 +323,7 @@ final class SaasSubscriptionsContext implements Context
         throw new RuntimeException("Crediting GBP {$net} of {$line} was accepted.");
     }
 
-    #[Given('a plan change credited :net GBP of the :line line')]
+    #[Given('an earlier plan change credited :net GBP for the unused :line time')]
     public function aPlanChangeCredited(string $net, string $line): void
     {
         $this->aPlanChangeIsDrafted();
@@ -326,7 +335,7 @@ final class SaasSubscriptionsContext implements Context
      * Places the document and, as the consumer's issuer does, opens an allocation for
      * anything it leaves due.
      */
-    #[When('it is placed')]
+    #[When('it is issued')]
     public function itIsPlaced(): void
     {
         $document = $this->requireDocument();
@@ -345,7 +354,7 @@ final class SaasSubscriptionsContext implements Context
     }
 
     /** A refusal is an acceptable answer here, so it is kept rather than thrown. */
-    #[When('it is placed, or refused')]
+    #[When('the business tries to issue it')]
     public function itIsPlacedOrRefused(): void
     {
         try {
@@ -360,7 +369,7 @@ final class SaasSubscriptionsContext implements Context
      * gateway refund, the store-credit part by reversing the balance application
      * and its allocation. No saga coordinates the two.
      */
-    #[When('the consumer refunds :card GBP to the card and :credit GBP to the store credit')]
+    #[When('the business refunds :card GBP to the card and :credit GBP to the store credit')]
     public function theConsumerRefundsEachPart(string $card, string $credit): void
     {
         $charge = RefundedCharge::of(
@@ -392,7 +401,7 @@ final class SaasSubscriptionsContext implements Context
         );
     }
 
-    #[Then('the card part of the refund is accepted')]
+    #[Then('the card refund is accepted')]
     public function theCardPartIsAccepted(): void
     {
         $outcome = $this->refundOutcomes['card'] ?? throw new RuntimeException('No card refund was raised.');
@@ -402,7 +411,7 @@ final class SaasSubscriptionsContext implements Context
         });
     }
 
-    #[Then('the invoice has :amount GBP allocated')]
+    #[Then('the invoice has had :amount GBP paid towards it')]
     public function theInvoiceHasAllocated(string $amount): void
     {
         $allocated = ($this->allocation ?? throw new RuntimeException(
@@ -414,7 +423,7 @@ final class SaasSubscriptionsContext implements Context
         }
     }
 
-    #[Then('the document is due :amount GBP')]
+    #[Then('the customer owes :amount GBP on it')]
     public function theDocumentIsDue(string $amount): void
     {
         $due = $this->requireDocument()->amountDue()->expect('a placed order has an amount due');
@@ -424,7 +433,7 @@ final class SaasSubscriptionsContext implements Context
         }
     }
 
-    #[Then("the document's placement carries :amount GBP of VAT")]
+    #[Then('that includes :amount GBP of VAT')]
     public function thePlacementCarriesVat(string $amount): void
     {
         $tax = $this->placedTaxFor(self::TAX);
@@ -434,7 +443,7 @@ final class SaasSubscriptionsContext implements Context
         }
     }
 
-    #[Then('the document raises customer credit of :amount GBP carrying :tax GBP of VAT')]
+    #[Then('the customer is owed :amount GBP of credit, including :tax GBP of VAT')]
     public function theDocumentRaisesCredit(string $amount, string $tax): void
     {
         $credit = $this->requireDocument()->netCredit()->expect('The document netted below zero.');
@@ -456,7 +465,13 @@ final class SaasSubscriptionsContext implements Context
         }
     }
 
-    #[Then('placing it is refused because the discount exceeds its charges')]
+    #[Then('the customer is owed :amount GBP of credit, with no VAT')]
+    public function theDocumentRaisesCreditWithoutVat(string $amount): void
+    {
+        $this->theDocumentRaisesCredit($amount, '0.00');
+    }
+
+    #[Then('issuing it is refused because the discount is bigger than its charges')]
     public function placingIsRefusedForAnOversizedDiscount(): void
     {
         $refusal = $this->refusal ?? throw new RuntimeException('Placing the document was not refused.');
@@ -466,7 +481,7 @@ final class SaasSubscriptionsContext implements Context
         }
     }
 
-    #[Then('the discount raises no customer credit')]
+    #[Then('the discount gives the customer no credit')]
     public function theDiscountCodeRaisesNoCredit(): void
     {
         $this
@@ -559,13 +574,13 @@ final class SaasSubscriptionsContext implements Context
             });
     }
 
-    #[Given('the books recognise subscription revenue over the term')]
+    #[Given('the business recognises subscription revenue over the term')]
     public function theBooksDeferRevenue(): void
     {
         $this->openBooks(new DeferredRevenuePlacementPolicy());
     }
 
-    #[Given('the books recognise subscription revenue at the invoice')]
+    #[Given('the business recognises subscription revenue when it invoices')]
     public function theBooksRecogniseRevenueAtTheInvoice(): void
     {
         $this->openBooks(new DefaultPlacementPolicy());
@@ -604,7 +619,7 @@ final class SaasSubscriptionsContext implements Context
     }
 
     /** What the consumer does with billing.order.netted_to_credit, following the ledger guide. */
-    #[When("its credit is posted to the customer's balance")]
+    #[When("its credit is added to the customer's balance")]
     public function itsCreditIsPosted(): void
     {
         $netted = null;
@@ -639,24 +654,40 @@ final class SaasSubscriptionsContext implements Context
         $this->drainLedger();
     }
 
-    #[Then('the books show :account at :amount GBP')]
-    public function theBooksShow(string $account, string $amount): void
+    #[Then('the books show :amount GBP of deferred revenue')]
+    public function theBooksShowDeferredRevenue(string $amount): void
     {
-        $net = Money::zero('GBP');
+        $this->assertBooks('deferred_revenue', self::credited($amount));
+    }
 
-        foreach ($this->posted as $posted) {
-            foreach ($posted->entry->lines as $line) {
-                if ($line->account->code !== $account) {
-                    continue;
-                }
+    #[Then('the books show :amount GBP of VAT owed')]
+    public function theBooksShowVatOwed(string $amount): void
+    {
+        $this->assertBooks('tax_liability:' . self::TAX, self::credited($amount));
+    }
 
-                $net = $line->isDebit() ? $net->plus($line->amount) : $net->minus($line->amount);
-            }
-        }
+    #[Then('the books show :amount GBP of revenue')]
+    public function theBooksShowRevenue(string $amount): void
+    {
+        $this->assertBooks('revenue', self::credited($amount));
+    }
 
-        if (!$net->isEqualTo(Money::of($amount, 'GBP'))) {
-            throw new RuntimeException("Expected {$account} to net to GBP {$amount}, but it nets to {$net}.");
-        }
+    #[Then('the books show :amount GBP of credit notes')]
+    public function theBooksShowCreditNotes(string $amount): void
+    {
+        $this->assertBooks('credit_notes', Money::of($amount, 'GBP'));
+    }
+
+    #[Then('the books show the customer owing :amount GBP')]
+    public function theBooksShowTheCustomerOwing(string $amount): void
+    {
+        $this->assertBooks('accounts_receivable', Money::of($amount, 'GBP'));
+    }
+
+    #[Then('the books show :amount GBP of credit held for the customer')]
+    public function theBooksShowCreditHeldForTheCustomer(string $amount): void
+    {
+        $this->assertBooks('customer_balance:internal', self::credited($amount));
     }
 
     #[Given('dunning gives up and the invoice expires')]
@@ -672,7 +703,7 @@ final class SaasSubscriptionsContext implements Context
      * handler can do is mark the order paid, as the ordering guide describes. A refusal
      * from the order is kept for the assertion.
      */
-    #[When('the customer pays :amount GBP against the invoice and the consumer reinstates it')]
+    #[When('the customer pays :amount GBP towards the invoice and the business reinstates it')]
     public function theCustomerPaysLate(string $amount): void
     {
         $allocation = $this->allocation ?? throw new RuntimeException('The invoice has no allocation.');
@@ -706,7 +737,7 @@ final class SaasSubscriptionsContext implements Context
         }
     }
 
-    #[Given('order settlement gives every order :days day to pay')]
+    #[Given('orders are given :days day to pay by default')]
     public function orderSettlementGivesEveryOrder(int $days): void
     {
         $this->settlement = new OrderSettlementProcess(Duration::ofDays($days));
@@ -716,7 +747,7 @@ final class SaasSubscriptionsContext implements Context
      * The terms have nowhere to go: neither the order nor `billing.order.placed` carries
      * them, and the saga was built before the order existed.
      */
-    #[When('a renewal invoice of :amount GBP payable within :days days is placed')]
+    #[When('a renewal invoice of :amount GBP payable within :days days is issued')]
     public function aRenewalInvoiceWithTermsIsPlaced(string $amount, int $days): void
     {
         $settlement = $this->settlement ?? throw new RuntimeException('The scenario has no settlement saga.');
@@ -753,7 +784,7 @@ final class SaasSubscriptionsContext implements Context
         }
     }
 
-    #[Then('the invoice must be paid within :days days of placement')]
+    #[Then('the invoice must be paid within :days days of being issued')]
     public function theInvoiceMustBePaidWithin(int $days): void
     {
         $deadline = $this->deadline ?? throw new RuntimeException('The saga armed no payment deadline.');
@@ -763,7 +794,7 @@ final class SaasSubscriptionsContext implements Context
             $armed = Math\div($deadline->getEpochSecond() - self::PLACED_AT, 86_400);
 
             throw new RuntimeException(
-                "Expected a deadline {$days} days after placement, but the saga armed {$armed}.",
+                "Expected a deadline {$days} days after the invoice was issued, but the saga armed {$armed}.",
             );
         }
     }
@@ -871,6 +902,35 @@ final class SaasSubscriptionsContext implements Context
                 $this->posted[] = $event;
             }
         }
+    }
+
+    /**
+     * Checks an account nets to the expected signed balance, debits positive and
+     * credits negative.
+     */
+    private function assertBooks(string $account, Money $expected): void
+    {
+        $net = Money::zero('GBP');
+
+        foreach ($this->posted as $posted) {
+            foreach ($posted->entry->lines as $line) {
+                if ($line->account->code !== $account) {
+                    continue;
+                }
+
+                $net = $line->isDebit() ? $net->plus($line->amount) : $net->minus($line->amount);
+            }
+        }
+
+        if (!$net->isEqualTo($expected)) {
+            throw new RuntimeException("Expected {$account} to net to {$expected}, but it nets to {$net}.");
+        }
+    }
+
+    /** A balance the scenario reads as a positive amount, held as a credit in the books. */
+    private static function credited(string $amount): Money
+    {
+        return Money::of($amount, 'GBP')->negated();
     }
 
     private static function exclusiveTax(string $amount): TaxLine

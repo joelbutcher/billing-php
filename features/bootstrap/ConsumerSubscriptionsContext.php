@@ -113,7 +113,7 @@ final class ConsumerSubscriptionsContext implements Context
 
     private ?DomainException $refusal = null;
 
-    #[Given('the merchant books subscriptions on the default chart')]
+    #[Given('the merchant keeps its books on the standard chart of accounts')]
     public function theMerchantBooksOnTheDefaultChart(): void
     {
         $this->open(new DefaultPlacementPolicy());
@@ -142,8 +142,8 @@ final class ConsumerSubscriptionsContext implements Context
         ]]);
     }
 
-    #[Given('the subscriber pays for :name on :date: :net GBP plus :tax GBP of :code')]
-    public function theSubscriberPaysExclusive(string $name, string $date, string $net, string $tax, string $code): void
+    #[Given('the subscriber pays :net GBP plus :tax GBP of :code for :name on :date')]
+    public function theSubscriberPaysExclusive(string $net, string $tax, string $code, string $name, string $date): void
     {
         $this->invoiceAndCharge($name, $date, [[
             'line-1',
@@ -151,7 +151,7 @@ final class ConsumerSubscriptionsContext implements Context
         ]]);
     }
 
-    #[Given('the subscriber pays for :name on :date with these lines of :code:')]
+    #[Given('the subscriber pays for :name on :date, with :code on each line:')]
     public function theSubscriberPaysForSeveralLines(string $name, string $date, string $code, TableNode $table): void
     {
         $lines = [];
@@ -172,7 +172,7 @@ final class ConsumerSubscriptionsContext implements Context
         $this->invoiceAndCharge($name, $date, $lines);
     }
 
-    #[Given('the merchant reads the credit position of :name')]
+    #[Given('the merchant notes how much of :name is left to credit')]
     public function theMerchantReadsTheCreditPosition(string $name): void
     {
         $this->readings[$name] = [];
@@ -182,7 +182,7 @@ final class ConsumerSubscriptionsContext implements Context
         }
     }
 
-    #[When('a credit note credits :net GBP net of :name on :date')]
+    #[When('a credit note credits :net GBP of :name before tax on :date')]
     public function aCreditNoteCreditsNet(string $net, string $name, string $date): void
     {
         $this->creditNote($name, $date, [['line-1', self::gbp($net), $this->position($name, 'line-1')]]);
@@ -193,7 +193,7 @@ final class ConsumerSubscriptionsContext implements Context
      * against it. The original order counts every relief already recorded, so it
      * is the one that refuses.
      */
-    #[When('a credit note credits :net GBP net of :name on :date from the position read earlier')]
+    #[When('a credit note credits :net GBP of :name before tax on :date, using the figures noted earlier')]
     public function aCreditNoteCreditsFromAStalePosition(string $net, string $name, string $date): void
     {
         $position = $this->readings[$name]['line-1'] ?? throw new RuntimeException("Nothing was read for {$name}.");
@@ -211,13 +211,13 @@ final class ConsumerSubscriptionsContext implements Context
      * line takes the net (gross less the stated tax) and the stated tax as given;
      * the order refuses either one if the position cannot bear it.
      */
-    #[When('a credit note credits :gross GBP gross including :tax GBP of :code of :name on :date')]
+    #[When('a credit note credits :gross GBP of :name on :date, including :tax GBP of :code')]
     public function aCreditNoteCreditsGrossWithTax(
         string $gross,
-        string $tax,
-        string $code,
         string $name,
         string $date,
+        string $tax,
+        string $code,
     ): void {
         $net = self::gbp($gross)->minus(self::gbp($tax));
 
@@ -243,7 +243,7 @@ final class ConsumerSubscriptionsContext implements Context
     }
 
     #[When(
-        'an adjustment on :date credits :net GBP net of :name and charges :chargeNet GBP plus :chargeTax GBP of :code',
+        'an adjustment on :date credits :net GBP of :name before tax and charges :chargeNet GBP plus :chargeTax GBP of :code',
     )]
     public function anAdjustmentCreditsAndCharges(
         string $date,
@@ -282,8 +282,8 @@ final class ConsumerSubscriptionsContext implements Context
      * credit position to bound it. The refund is settled by the provider's webhook,
      * and the fact it produces carries the stated tax.
      */
-    #[When('the gateway refunds :amount GBP of :name including :tax GBP of :code on :date')]
-    public function theGatewayRefunds(string $amount, string $name, string $tax, string $code, string $date): void
+    #[When('the card is refunded :amount GBP for :name on :date, including :tax GBP of :code')]
+    public function theGatewayRefunds(string $amount, string $name, string $date, string $tax, string $code): void
     {
         $this->refundToCard($name, self::gbp($amount), [new TaxTotal(self::code($code), self::gbp($tax))], $date);
     }
@@ -292,7 +292,7 @@ final class ConsumerSubscriptionsContext implements Context
      * The consumer works out the refund's tax from the line's credit position, at the
      * rate the line was charged, and states it on the refund.
      */
-    #[When('the merchant refunds :net GBP net of :name to the card on :date, with the tax the line bore')]
+    #[When('the merchant refunds :net GBP of :name before tax to the card on :date, with the tax charged on it')]
     public function theMerchantRefundsWithTheLinesTax(string $net, string $name, string $date): void
     {
         $taxes = $this->position($name, 'line-1')->taxFor(self::gbp($net));
@@ -305,8 +305,129 @@ final class ConsumerSubscriptionsContext implements Context
         $this->refundToCard($name, $gross, $taxes, $date);
     }
 
-    #[Then("the merchant's books show :account at :amount GBP")]
-    public function theMerchantsBooksShow(string $account, string $amount): void
+    /** Tax owed sits as a credit on the code's tax-liability account. */
+    #[Then('the merchant owes :amount GBP of :code')]
+    public function theMerchantOwesTax(string $amount, string $code): void
+    {
+        $this->assertAccount("tax_liability:{$code}", self::gbp($amount)->negated(), "{$code} owed");
+    }
+
+    #[Then('the merchant owes no :code')]
+    public function theMerchantOwesNoTax(string $code): void
+    {
+        $this->assertAccount("tax_liability:{$code}", Money::zero(self::GBP), "{$code} owed");
+    }
+
+    /** Refunds are a debit against sales. */
+    #[Then('the merchant has refunded :amount GBP of sales')]
+    public function theMerchantHasRefunded(string $amount): void
+    {
+        $this->assertAccount('refunds', self::gbp($amount), 'sales refunded');
+    }
+
+    /** Credit notes are a debit against sales. */
+    #[Then('the merchant has credited :amount GBP of sales')]
+    public function theMerchantHasCredited(string $amount): void
+    {
+        $this->assertAccount('credit_notes', self::gbp($amount), 'sales credited');
+    }
+
+    /** What the card provider holds for the merchant sits on its clearing account. */
+    #[Then('nothing is left with the card provider')]
+    public function nothingIsLeftWithTheCardProvider(): void
+    {
+        $this->assertAccount('gateway_clearing:stripe', Money::zero(self::GBP), 'money left with stripe');
+    }
+
+    /** Revenue is earned as a credit. */
+    #[Then('the merchant has earned :amount GBP')]
+    public function theMerchantHasEarned(string $amount): void
+    {
+        $this->assertAccount('revenue', self::gbp($amount)->negated(), 'revenue earned');
+    }
+
+    /** What the subscriber owes sits as a debit on accounts receivable. */
+    #[Then('the subscriber owes :amount GBP')]
+    public function theSubscriberOwes(string $amount): void
+    {
+        $this->assertAccount('accounts_receivable', self::gbp($amount), 'owed by the subscriber');
+    }
+
+    #[Then('the output tax for :month is :amount GBP owed')]
+    public function theOutputTaxOwed(string $month, string $amount): void
+    {
+        $this->assertOutputTax($month, self::gbp($amount));
+    }
+
+    #[Then('the output tax for :month is :amount GBP back to the merchant')]
+    public function theOutputTaxBack(string $month, string $amount): void
+    {
+        $this->assertOutputTax($month, self::gbp($amount)->negated());
+    }
+
+    /** The invoice's own tax totals, which a tax return reads, keep every code even at zero. */
+    #[Then('the invoice for :name shows :amount GBP of :code')]
+    public function theInvoiceShowsTheCode(string $name, string $amount, string $code): void
+    {
+        foreach ($this->invoice($name)['placed']->totals->taxes as $tax) {
+            if ($tax->code !== $code) {
+                continue;
+            }
+
+            if (!$tax->amount->isEqualTo(self::gbp($amount))) {
+                throw new RuntimeException("Expected {$code} at GBP {$amount} on the invoice, but {$tax->amount}.");
+            }
+
+            return;
+        }
+
+        throw new RuntimeException("The invoice for {$name} carries no {$code} code.");
+    }
+
+    #[Then('the credit note takes :amount GBP off the :code owed')]
+    public function theCreditNoteTakesOffTax(string $amount, string $code): void
+    {
+        $relieved = $this->lastCreditTax($code);
+
+        if (!$relieved->isEqualTo(self::gbp($amount))) {
+            throw new RuntimeException(
+                "Expected the credit note to take GBP {$amount} off the {$code} owed, but it takes off {$relieved}.",
+            );
+        }
+    }
+
+    #[Then('the credit note gives back :gross GBP, including :tax GBP of :code')]
+    public function theCreditNoteGivesBack(string $gross, string $tax, string $code): void
+    {
+        $credit = $this->lastCredit ?? throw new RuntimeException('No credit note was raised.');
+        $returned = $credit->lineTotal->negated();
+        $relieved = $this->lastCreditTax($code);
+
+        if (!$returned->isEqualTo(self::gbp($gross)) || !$relieved->isEqualTo(self::gbp($tax))) {
+            throw new RuntimeException(
+                "Expected a credit of GBP {$gross} including GBP {$tax} of {$code}, but the nearest the credit line "
+                . "reaches is {$returned} including {$relieved}: no net credit returns GBP {$gross}.",
+            );
+        }
+    }
+
+    #[Then('the credit note is refused because :name has too little left to credit')]
+    public function theCreditNoteIsRefused(string $name): void
+    {
+        if ($this->refusal !== null) {
+            return;
+        }
+
+        $position = $this->position($name, 'line-1');
+
+        throw new RuntimeException(
+            "The credit note was accepted: {$name} is now credited {$position->creditedNet} net against "
+            . "{$position->chargedNet} charged.",
+        );
+    }
+
+    /** Checks one account's balance across every posted entry: debits less credits. */
+    private function assertAccount(string $account, Money $expected, string $what): void
     {
         $net = Money::zero(self::GBP);
 
@@ -320,14 +441,13 @@ final class ConsumerSubscriptionsContext implements Context
             }
         }
 
-        if (!$net->isEqualTo(self::gbp($amount))) {
-            throw new RuntimeException("Expected {$account} to net to GBP {$amount}, but it nets to {$net}.");
+        if (!$net->isEqualTo($expected)) {
+            throw new RuntimeException("Expected {$account} ({$what}) to net to {$expected}, but it nets to {$net}.");
         }
     }
 
     /** Output tax for a calendar month: tax-liability credits less debits, by entry date. */
-    #[Then('the output tax booked in :month is :amount GBP')]
-    public function theOutputTaxBookedIn(string $month, string $amount): void
+    private function assertOutputTax(string $month, Money $expected): void
     {
         $owed = Money::zero(self::GBP);
 
@@ -347,71 +467,11 @@ final class ConsumerSubscriptionsContext implements Context
             }
         }
 
-        if (!$owed->isEqualTo(self::gbp($amount))) {
+        if (!$owed->isEqualTo($expected)) {
             throw new RuntimeException(
-                "Expected GBP {$amount} of output tax in {$month}, but the ledger shows {$owed}.",
+                "Expected {$expected} of output tax owed in {$month}, but the ledger shows {$owed}.",
             );
         }
-    }
-
-    #[Then('the placement of :name keeps :code at :amount GBP for reporting')]
-    public function thePlacementKeepsTheCode(string $name, string $code, string $amount): void
-    {
-        foreach ($this->invoice($name)['placed']->totals->taxes as $tax) {
-            if ($tax->code !== $code) {
-                continue;
-            }
-
-            if (!$tax->amount->isEqualTo(self::gbp($amount))) {
-                throw new RuntimeException("Expected {$code} at GBP {$amount} on the placement, but {$tax->amount}.");
-            }
-
-            return;
-        }
-
-        throw new RuntimeException("The placement of {$name} carries no {$code} code.");
-    }
-
-    #[Then('the last credit note relieves :amount GBP of :code')]
-    public function theLastCreditNoteRelieves(string $amount, string $code): void
-    {
-        $relieved = $this->lastCreditTax($code);
-
-        if (!$relieved->isEqualTo(self::gbp($amount))) {
-            throw new RuntimeException(
-                "Expected the credit to relieve GBP {$amount} of {$code}, but it relieves {$relieved}.",
-            );
-        }
-    }
-
-    #[Then('the last credit note returns :gross GBP including :tax GBP of :code')]
-    public function theLastCreditNoteReturns(string $gross, string $tax, string $code): void
-    {
-        $credit = $this->lastCredit ?? throw new RuntimeException('No credit note was raised.');
-        $returned = $credit->lineTotal->negated();
-        $relieved = $this->lastCreditTax($code);
-
-        if (!$returned->isEqualTo(self::gbp($gross)) || !$relieved->isEqualTo(self::gbp($tax))) {
-            throw new RuntimeException(
-                "Expected a credit of GBP {$gross} including GBP {$tax} of {$code}, but the nearest the credit line "
-                . "reaches is {$returned} including {$relieved}: no net credit returns GBP {$gross}.",
-            );
-        }
-    }
-
-    #[Then('that credit note is refused as more than :name has left')]
-    public function thatCreditNoteIsRefused(string $name): void
-    {
-        if ($this->refusal !== null) {
-            return;
-        }
-
-        $position = $this->position($name, 'line-1');
-
-        throw new RuntimeException(
-            "The credit note was accepted: {$name} is now credited {$position->creditedNet} net against "
-            . "{$position->chargedNet} charged.",
-        );
     }
 
     private function open(PlacementPolicy $placement): void

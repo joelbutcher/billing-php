@@ -30,7 +30,7 @@ use Psl\Vec;
 
 /**
  * Acceptance steps for the Allocation context. Drives the production
- * per-obligation aggregate directly; emitted facts are read from releaseEvents.
+ * per-order aggregate directly, and reads what it recorded from releaseEvents.
  */
 final class AllocationContext implements Context
 {
@@ -38,8 +38,6 @@ final class AllocationContext implements Context
     private array $allocations = [];
 
     private string $firstOrder = '';
-
-    private string $secondOrder = '';
 
     private bool $rejected = false;
 
@@ -50,28 +48,27 @@ final class AllocationContext implements Context
     /** @var list<object> */
     private array $lastEvents = [];
 
-    #[Given('an obligation of :amount GBP for order :order')]
-    public function anObligation(string $amount, string $order): void
+    /** The first order a scenario opens is the one its unnamed steps ("towards it") act on. */
+    #[Given('order :order is for :amount GBP')]
+    public function orderIsFor(string $order, string $amount): void
     {
-        $this->openObligation($order, $amount);
-        $this->firstOrder = $order;
+        $this->allocations[$order] = Allocation::open(
+            AllocationId::fromString("alloc-{$order}"),
+            OrderId::fromString($order),
+            Money::of($amount, 'GBP'),
+        );
+        $this->firstOrder = $this->firstOrder === '' ? $order : $this->firstOrder;
     }
 
-    #[Given('a second obligation of :amount GBP for order :order')]
-    public function aSecondObligation(string $amount, string $order): void
-    {
-        $this->openObligation($order, $amount);
-        $this->secondOrder = $order;
-    }
-
-    #[Given('an obligation of :amount GBP for order :order with line caps :lineA :amountA GBP and :lineB :amountB GBP')]
-    public function anObligationWithLineCaps(
-        string $amount,
+    /** Each line of the order owes its own share, which caps what can be put towards that line. */
+    #[Given('order :order is for :amount GBP: :amountA GBP of :lineA and :amountB GBP of :lineB')]
+    public function orderIsForAcrossLines(
         string $order,
-        string $lineA,
+        string $amount,
         string $amountA,
-        string $lineB,
+        string $lineA,
         string $amountB,
+        string $lineB,
     ): void {
         $orderId = OrderId::fromString($order);
         $this->allocations[$order] = Allocation::open(
@@ -90,8 +87,8 @@ final class AllocationContext implements Context
         $this->firstOrder = $order;
     }
 
-    #[Given('a captured payment :source has allocated :amount GBP')]
-    public function aCapturedPaymentHasAllocated(string $source, string $amount): void
+    #[Given('payment :source has put :amount GBP towards it')]
+    public function paymentHasPutTowardsIt(string $source, string $amount): void
     {
         $this->first()->allocate(
             $this->payment($source),
@@ -100,8 +97,8 @@ final class AllocationContext implements Context
         );
     }
 
-    #[When('a captured payment :source allocates :amount GBP')]
-    public function aCapturedPaymentAllocates(string $source, string $amount): void
+    #[When('payment :source puts :amount GBP towards it')]
+    public function paymentPutsTowardsIt(string $source, string $amount): void
     {
         $allocation = $this->first();
         $allocation->allocate(
@@ -112,34 +109,24 @@ final class AllocationContext implements Context
         $this->lastEvents = $allocation->releaseEvents();
     }
 
-    #[When('captured payment :source allocates :amount GBP to the first')]
-    public function allocatesToTheFirst(string $source, string $amount): void
+    #[When('payment :source puts :amount GBP towards order :order')]
+    public function paymentPutsTowardsOrder(string $source, string $amount, string $order): void
     {
-        $this->allocations[$this->firstOrder]->allocate(
+        $this->allocation($order)->allocate(
             $this->payment($source),
             Money::of($amount, 'GBP'),
             FundingCapacity::exactly(Money::of($amount, 'GBP')),
         );
     }
 
-    #[When('captured payment :source allocates :amount GBP to the second')]
-    public function allocatesToTheSecond(string $source, string $amount): void
-    {
-        $this->allocations[$this->secondOrder]->allocate(
-            $this->payment($source),
-            Money::of($amount, 'GBP'),
-            FundingCapacity::exactly(Money::of($amount, 'GBP')),
-        );
-    }
-
-    #[When('captured payment :source allocates :offered GBP line-level :lineA :amountA GBP and :lineB :amountB GBP')]
-    public function allocatesLineLevel(
+    #[When('payment :source puts :offered GBP towards it, split :amountA GBP to :lineA and :amountB GBP to :lineB')]
+    public function paymentPutsTowardsItSplitAcrossLines(
         string $source,
         string $offered,
-        string $lineA,
         string $amountA,
-        string $lineB,
+        string $lineA,
         string $amountB,
+        string $lineB,
     ): void {
         $order = OrderId::fromString($this->firstOrder);
 
@@ -152,11 +139,11 @@ final class AllocationContext implements Context
     }
 
     /**
-     * The whole offer onto one line — a deposit, or a second source taking up what
-     * the first left. The split still reconciles: one slice for the whole offer.
+     * The whole payment onto one line: a deposit, or a second payment taking up what
+     * the first left. The split still adds up: one share for the whole payment.
      */
-    #[When('captured payment :source allocates :offered GBP line-level to :line')]
-    public function allocatesLineLevelToOneLine(string $source, string $offered, string $line): void
+    #[When('payment :source puts :offered GBP towards line :line')]
+    public function paymentPutsTowardsLine(string $source, string $offered, string $line): void
     {
         $this->allocateAcrossLines(
             $source,
@@ -168,8 +155,8 @@ final class AllocationContext implements Context
         );
     }
 
-    #[When('captured payment :source attempts to reverse :amount GBP')]
-    public function attemptsToReverse(string $source, string $amount): void
+    #[When('payment :source tries to take back :amount GBP')]
+    public function paymentTriesToTakeBack(string $source, string $amount): void
     {
         try {
             $this->first()->reverse(
@@ -182,8 +169,8 @@ final class AllocationContext implements Context
         }
     }
 
-    #[When('captured payment :source reverses :amount GBP')]
-    public function reverses(string $source, string $amount): void
+    #[When('payment :source takes back :amount GBP')]
+    public function paymentTakesBack(string $source, string $amount): void
     {
         $allocation = $this->first();
         $allocation->reverse(
@@ -194,8 +181,8 @@ final class AllocationContext implements Context
         $this->lastEvents = $allocation->releaseEvents();
     }
 
-    #[Given('a lender advance :source has allocated :amount GBP')]
-    public function aLenderAdvanceHasAllocated(string $source, string $amount): void
+    #[Given('lender advance :source has put :amount GBP towards it')]
+    public function lenderAdvanceHasPutTowardsIt(string $source, string $amount): void
     {
         $this->first()->allocate(
             FundingSourceRef::lenderAdvance($source),
@@ -204,8 +191,8 @@ final class AllocationContext implements Context
         );
     }
 
-    #[Given('lender advance :source has given back :amount GBP')]
-    public function aLenderAdvanceHasGivenBack(string $source, string $amount): void
+    #[Given(':amount GBP of lender advance :source has been given back')]
+    public function lenderAdvanceHasBeenGivenBack(string $amount, string $source): void
     {
         $this->first()->reverse(
             FundingSourceRef::lenderAdvance($source),
@@ -214,8 +201,8 @@ final class AllocationContext implements Context
         );
     }
 
-    #[When('the business waives :amount GBP on the order under reference :reference')]
-    #[Given('the business has waived :amount GBP on the order under reference :reference')]
+    #[When('the business waives :amount GBP of what the order owes, under reference :reference')]
+    #[Given('the business has waived :amount GBP of what the order owes, under reference :reference')]
     public function theBusinessWaives(string $amount, string $reference): void
     {
         $money = Money::of($amount, 'GBP');
@@ -237,8 +224,8 @@ final class AllocationContext implements Context
         }
     }
 
-    #[Then('the waiver is a :type transaction of :amount GBP')]
-    public function theWaiverIsATransaction(string $type, string $amount): void
+    #[Then('the waiver is recorded as a :type transaction of :amount GBP')]
+    public function theWaiverIsRecordedAsATransaction(string $type, string $amount): void
     {
         $waiver = $this->waiver ?? throw new RuntimeException('No waiver was recorded.');
 
@@ -270,84 +257,88 @@ final class AllocationContext implements Context
         Assert::assertStringContainsString($reason, $this->refusal);
     }
 
-    #[Then('no allocation fact is emitted')]
-    public function noAllocationFactIsEmitted(): void
+    #[Then('nothing new is recorded against the order')]
+    public function nothingNewIsRecorded(): void
     {
         Assert::assertSame([], $this->lastEvents);
     }
 
-    #[Then('the total allocated is :amount GBP')]
-    public function theTotalAllocatedIs(string $amount): void
+    #[Then('the order has been paid :amount GBP')]
+    public function theOrderHasBeenPaid(string $amount): void
     {
         $this->assertMoney($amount, $this->first()->totalAllocated(), 'total allocated');
     }
 
-    #[Then('the total allocated is :amount GBP on the first')]
-    public function theTotalAllocatedIsOnTheFirst(string $amount): void
+    #[Then('order :order has been paid :amount GBP')]
+    public function orderHasBeenPaid(string $order, string $amount): void
     {
-        $this->assertMoney($amount, $this->allocations[$this->firstOrder]->totalAllocated(), 'first total');
+        $this->assertMoney($amount, $this->allocation($order)->totalAllocated(), "total allocated to {$order}");
     }
 
-    #[Then('the total allocated is :amount GBP on the second')]
-    public function theTotalAllocatedIsOnTheSecond(string $amount): void
-    {
-        $this->assertMoney($amount, $this->allocations[$this->secondOrder]->totalAllocated(), 'second total');
-    }
-
-    #[Then('the remaining is :amount GBP')]
-    public function theRemainingIs(string $amount): void
+    #[Then('the order still owes :amount GBP')]
+    public function theOrderStillOwes(string $amount): void
     {
         $this->assertMoney($amount, $this->first()->remaining(), 'remaining');
     }
 
-    #[Then('the cumulative overpayment excess is :amount GBP')]
-    public function theCumulativeOverpaymentExcessIs(string $amount): void
+    /**
+     * Checks both the overpayment just reported, carrying the exact excess, and the
+     * order's running total of excess.
+     */
+    #[Then(':amount GBP was overpaid')]
+    public function wasOverpaid(string $amount): void
     {
+        $this->assertRecorded('billing.allocation.overpayment_detected', $amount);
         $this->assertMoney($amount, $this->first()->overpaymentExcess(), 'overpayment excess');
     }
 
-    #[Then('the allocation to line :line is :amount GBP')]
-    public function theAllocationToLineIs(string $line, string $amount): void
+    #[Then('line :line has been paid :amount GBP')]
+    public function lineHasBeenPaid(string $line, string $amount): void
     {
         $this->assertMoney($amount, $this->first()->allocatedToLine(LineId::fromString($line)), "line {$line}");
     }
 
-    #[Then('an :name fact is emitted')]
-    public function aFactIsEmitted(string $name): void
+    #[Then('the payment is recorded against the order')]
+    public function thePaymentIsRecorded(): void
     {
-        foreach ($this->lastEvents as $event) {
-            if ((AllocationEventNames::MAP[$event::class] ?? null) === $name) {
-                return;
-            }
-        }
-
-        throw new RuntimeException("Expected a {$name} fact among the emitted events.");
+        $this->assertRecorded('billing.allocation.recorded');
     }
 
-    #[Then('an :name fact for :amount GBP is emitted')]
-    public function aFactForAmountIsEmitted(string $name, string $amount): void
+    #[Then('the reversal is recorded against the order')]
+    public function theReversalIsRecorded(): void
     {
-        $this->aFactIsEmitted($name);
-        $money = Money::of($amount, 'GBP');
-
-        foreach ($this->lastEvents as $event) {
-            if ((AllocationEventNames::MAP[$event::class] ?? null) === $name && $event->excess->isEqualTo($money)) {
-                return;
-            }
-        }
-
-        throw new RuntimeException("Expected a {$name} fact carrying GBP {$amount}.");
+        $this->assertRecorded('billing.allocation.reversed');
     }
 
-    #[Then('the reversal is rejected')]
-    #[Then('the line allocation is rejected')]
-    public function theOperationIsRejected(): void
+    #[Then('taking the money back is refused')]
+    #[Then('the split is refused')]
+    public function theOperationIsRefused(): void
     {
         if (!$this->rejected) {
-            throw new RuntimeException('Expected the operation to be rejected.');
+            throw new RuntimeException('Expected the operation to be refused.');
         }
 
         $this->rejected = false;
+    }
+
+    /** The event, by its stored name, among those the last step released; with an amount, its excess must match. */
+    private function assertRecorded(string $name, ?string $amount = null): void
+    {
+        foreach ($this->lastEvents as $event) {
+            if ((AllocationEventNames::MAP[$event::class] ?? null) !== $name) {
+                continue;
+            }
+
+            if ($amount === null || $event->excess->isEqualTo(Money::of($amount, 'GBP'))) {
+                return;
+            }
+        }
+
+        throw new RuntimeException(
+            $amount === null
+                ? "Expected a {$name} event among those released."
+                : "Expected a {$name} event carrying GBP {$amount}.",
+        );
     }
 
     private function allocateAcrossLines(string $source, string $offered, AllocatedAmount ...$lines): void
@@ -367,15 +358,6 @@ final class AllocationContext implements Context
         }
     }
 
-    private function openObligation(string $order, string $amount): void
-    {
-        $this->allocations[$order] = Allocation::open(
-            AllocationId::fromString("alloc-{$order}"),
-            OrderId::fromString($order),
-            Money::of($amount, 'GBP'),
-        );
-    }
-
     private function payment(string $reference): FundingSourceRef
     {
         return new FundingSourceRef(FundingSourceKind::CapturedPayment, $reference);
@@ -383,11 +365,12 @@ final class AllocationContext implements Context
 
     private function first(): Allocation
     {
-        return (
-            $this->allocations[$this->firstOrder] ?? throw new RuntimeException(
-                'The scenario has no primary obligation.',
-            )
-        );
+        return $this->allocation($this->firstOrder);
+    }
+
+    private function allocation(string $order): Allocation
+    {
+        return $this->allocations[$order] ?? throw new RuntimeException("The scenario has no order {$order}.");
     }
 
     private function assertMoney(string $expected, Money $actual, string $label): void

@@ -8,7 +8,8 @@ use Behat\Step\Given;
 use Behat\Step\Then;
 use Behat\Step\When;
 use Brick\DateTime\Instant;
-use Brick\DateTime\LocalDateTime;
+use Brick\DateTime\LocalDate;
+use Brick\DateTime\LocalTime;
 use Brick\DateTime\TimeZone;
 use Brick\Money\Currency;
 use Brick\Money\Money;
@@ -70,10 +71,10 @@ use JoelButcher\Billing\Infra\Ordering\Order;
 use Superscript\Monads\Option\None;
 
 /**
- * Acceptance steps for the Ledger context and the Ordering → Ledger
- * placement flow. Every posting goes through a PRODUCTION policy, is persisted
- * through a real EventSauce repository, and every assertion reads back from
- * the persisted message stream — never from objects the steps built locally.
+ * Acceptance steps for the Ledger context and the Ordering to Ledger placement
+ * flow. Every posting goes through a production policy and is persisted through
+ * a real EventSauce repository. Every assertion reads back from the persisted
+ * message stream, never from objects the steps built locally.
  */
 final class LedgerContext implements Context
 {
@@ -92,19 +93,21 @@ final class LedgerContext implements Context
 
     private ?string $placementReference = null;
 
+    private ?string $lastPlacement = null;
+
     private ?UnroutablePayout $refusal = null;
 
     private ?ClosedAccountingPeriod $periodRefusal = null;
 
     private ?string $closeRefusal = null;
 
-    #[Given('an open ledger with the merchant chart')]
+    #[Given('a merchant ledger')]
     public function anOpenLedgerWithTheMerchantChart(): void
     {
         $this->openLedger(new DefaultChartOfAccounts(), new DefaultPostingPolicy());
     }
 
-    #[Given('an open ledger with the merchant chart and payout bank :bank')]
+    #[Given('a merchant ledger that pays out to bank :bank')]
     public function anOpenLedgerWithPayoutBank(string $bank): void
     {
         if ($bank === '') {
@@ -115,19 +118,19 @@ final class LedgerContext implements Context
     }
 
     /**
-     * The substitutable recognition seam. Nothing about the ledger changes
-     * — same chart, same aggregate, same event source — only which account takes
-     * the net. The default stays immediate recognition; a consumer whose
-     * obligation stretches past placement registers this one instead.
+     * Swaps only the placement policy. The chart and the ledger stay the same,
+     * and only the account that takes the net amount changes. The default
+     * recognises revenue at placement; a consumer whose service runs on past
+     * placement registers this one instead.
      */
-    #[Given('an open ledger with the merchant chart deferring revenue recognition')]
+    #[Given('a merchant ledger that defers revenue')]
     public function anOpenLedgerDeferringRevenueRecognition(): void
     {
         $this->openLedger(new DefaultChartOfAccounts(), new DefaultPostingPolicy());
         $this->placement = new DeferredRevenuePlacementPolicy();
     }
 
-    #[Given('an open ledger with the merchant chart routing payouts by currency:')]
+    #[Given('a merchant ledger that pays each currency out to its own bank:')]
     public function anOpenLedgerRoutingPayoutsByCurrency(TableNode $table): void
     {
         $routing = new BankPerCurrency();
@@ -139,23 +142,27 @@ final class LedgerContext implements Context
         $this->openLedger(new DefaultChartOfAccounts(), new DefaultPostingPolicy($routing));
     }
 
-    #[Given('an open ledger with the agency chart')]
+    #[Given('an agency ledger')]
     public function anOpenLedgerWithTheAgencyChart(): void
     {
         $this->openLedger(new AgencyChartOfAccounts(), new DefaultPostingPolicy());
     }
 
-    #[When('an order placement of :amount GBP is journalled from event :reference')]
-    public function anOrderPlacementIsJournalled(string $amount, string $reference): void
+    /**
+     * Posts placement totals given straight to the policy. The entry's source is
+     * the order's placement event, whose reference is built here from the order id.
+     */
+    #[When('order :order is placed for :amount GBP')]
+    public function anOrderPlacementIsJournalled(string $order, string $amount): void
     {
-        if ($reference === '') {
-            throw new RuntimeException('A placement reference cannot be empty.');
-        }
-
-        $this->journalPlacement(new OrderTotals(Money::of($amount, 'GBP'), []), $reference);
+        $this->journalPlacement(new OrderTotals(Money::of($amount, 'GBP'), []), self::placementOf($order));
     }
 
-    #[When('a placed order worth :amount GBP has its placement journalled to the ledger')]
+    /**
+     * Places a real order through the Ordering aggregate and posts the totals
+     * its placement event carries.
+     */
+    #[When('a customer places an order for :amount GBP')]
     public function aPlacedOrderHasItsPlacementJournalled(string $amount): void
     {
         $order = Order::draft(
@@ -203,13 +210,9 @@ final class LedgerContext implements Context
         return $placed ?? throw new RuntimeException('Placing the order must release an OrderPlaced event.');
     }
 
-    #[When('an order placement of :amount GBP is journalled from event :reference with tax:')]
-    public function anOrderPlacementWithTaxIsJournalled(string $amount, string $reference, TableNode $table): void
+    #[When('order :order is placed for :amount GBP, including tax:')]
+    public function anOrderPlacementWithTaxIsJournalled(string $order, string $amount, TableNode $table): void
     {
-        if ($reference === '') {
-            throw new RuntimeException('A placement reference cannot be empty.');
-        }
-
         $taxes = [];
 
         foreach ($table->getHash() as $row) {
@@ -222,7 +225,7 @@ final class LedgerContext implements Context
             $taxes[] = new TaxTotal($code, Money::of($row['amount'] ?? '0.00', 'GBP'));
         }
 
-        $this->journalPlacement(new OrderTotals(Money::of($amount, 'GBP'), $taxes), $reference);
+        $this->journalPlacement(new OrderTotals(Money::of($amount, 'GBP'), $taxes), self::placementOf($order));
     }
 
     /**
@@ -231,9 +234,7 @@ final class LedgerContext implements Context
      * rides the real OrderPlaced event, and the real placement policy splits
      * the entry.
      */
-    #[When(
-        'a placed order of :net GBP plus :tax GBP of :code tax, discounted by :discount GBP, has its placement journalled',
-    )]
+    #[When('a customer places an order for :net GBP plus :tax GBP of :code, with a :discount GBP discount')]
     public function aTaxedPlacedOrderHasItsPlacementJournalled(
         string $net,
         string $tax,
@@ -305,8 +306,8 @@ final class LedgerContext implements Context
      * ({@see CreditSource::toLedgerTransactionType()}), not chosen by this step —
      * so the scenario proves the mapping rather than restating it.
      */
-    #[When('a balance credit of :amount GBP from source :source is recorded')]
-    public function aBalanceCreditFromSourceIsRecorded(string $amount, string $source): void
+    #[When("a :source credit of :amount GBP goes on the customer's balance")]
+    public function aBalanceCreditFromSourceIsRecorded(string $source, string $amount): void
     {
         $credit = CreditSource::from($source);
 
@@ -325,41 +326,53 @@ final class LedgerContext implements Context
     }
 
     /**
-     * The taxed credit-note path through PRODUCTION code end to end: the real Ordering
-     * aggregate places a taxed return that nets below zero and raises the credit,
-     * tax and all, on `billing.order.netted_to_credit`; the real factory turns that event
-     * into the credit-note fact; the real posting policy posts it. Nothing here
-     * names the tax a second time.
+     * A single-line return, written as the customer reads it: the credit note's
+     * amount and tax are positive in the step and negated here, because a
+     * returned line carries negative amounts on the order.
      */
-    #[When('a credit note returning :amount GBP including :tax GBP of :code tax is credited to the customer balance')]
+    #[When(
+        'the customer gets a :amount GBP credit note for a return, including :tax GBP of :code, and keeps it on their balance',
+    )]
     public function aNettedCreditIsDisposedOfToTheCustomerBalance(string $amount, string $tax, string $code): void
     {
-        $this->creditTheNettedCreditOf([[$amount, $code, $tax]]);
+        $this->creditTheNettedCreditOf([[self::negated($amount), $code, self::negated($tax)]]);
     }
 
     /**
-     * The same path for a document of several lines, one tax code each — so a
+     * The same path for a document of several lines, one tax code each, so a
      * charge line the credit outweighs can leave its code on the credit as tax
-     * still owed.
+     * still owed. A `returned` line is negated; a `charged` line is not.
      */
-    #[When('a credit note with these lines is credited to the customer balance:')]
+    #[When("a credit note with these lines is kept on the customer's balance:")]
     public function aNettedCreditOfSeveralLinesIsDisposedOfToTheCustomerBalance(TableNode $table): void
     {
         $lines = [];
 
         foreach ($table->getHash() as $row) {
-            $lines[] = [$row['gross'] ?? '', $row['code'] ?? '', $row['tax'] ?? ''];
+            $amount = $row['amount'] ?? '';
+            $tax = $row['tax'] ?? '';
+
+            $lines[] = match ($row['line'] ?? '') {
+                'returned' => [self::negated($amount), $row['code'] ?? '', self::negated($tax)],
+                'charged' => [$amount, $row['code'] ?? '', $tax],
+                default => throw new RuntimeException('A credit note line is either "returned" or "charged".'),
+            };
         }
 
         $this->creditTheNettedCreditOf($lines);
     }
 
+    private static function negated(string $amount): string
+    {
+        return (string) Money::of($amount, 'GBP')->negated()->getAmount();
+    }
+
     /**
-     * The taxed credit-note path through PRODUCTION code end to end: the real Ordering
-     * aggregate places a taxed return that nets below zero and raises the credit,
-     * tax and all, on `billing.order.netted_to_credit`; the real factory turns that event
-     * into the credit-note fact; the real posting policy posts it, and the real
-     * ledger records it. Nothing here names the tax a second time.
+     * The taxed credit-note path through production code end to end: the real
+     * Ordering aggregate places a taxed return that nets below zero and raises the
+     * credit, tax and all, on `billing.order.netted_to_credit`. The real factory
+     * turns that event into the credit-note transaction, the real posting policy
+     * posts it, and the real ledger records it. Nothing here names the tax twice.
      *
      * @param list<array{string, string, string}> $lines gross, tax code and tax per line
      */
@@ -418,8 +431,8 @@ final class LedgerContext implements Context
         $this->requireRepository()->persist($ledger);
     }
 
-    #[When('the accounting period :label is closed at :closesAt UTC')]
-    public function theAccountingPeriodIsClosedAt(string $label, string $closesAt): void
+    #[When('the books for :label are closed at the start of :date')]
+    public function theAccountingPeriodIsClosedAt(string $label, string $date): void
     {
         if ($label === '') {
             throw new RuntimeException('An accounting period label cannot be empty.');
@@ -428,7 +441,7 @@ final class LedgerContext implements Context
         $ledger = $this->retrieveLedger();
 
         try {
-            $ledger->closePeriod(new AccountingPeriod($label, self::utc($closesAt)));
+            $ledger->closePeriod(new AccountingPeriod($label, self::startOf($date)));
         } catch (LogicException $refusal) {
             $this->closeRefusal = $refusal->getMessage();
 
@@ -438,19 +451,15 @@ final class LedgerContext implements Context
         $this->requireRepository()->persist($ledger);
     }
 
-    #[When('an order placement of :amount GBP dated :occurredAt UTC is journalled from event :reference')]
-    public function anOrderPlacementDatedIsJournalled(string $amount, string $occurredAt, string $reference): void
+    #[When('order :order is placed for :amount GBP on :date')]
+    public function anOrderPlacementDatedIsJournalled(string $order, string $amount, string $date): void
     {
-        if ($reference === '') {
-            throw new RuntimeException('A placement reference cannot be empty.');
-        }
-
-        $source = JournalSource::fromEvent($reference);
+        $source = JournalSource::fromEvent(self::placementOf($order));
         $entry = $this
             ->requirePlacementPolicy()
             ->postPlacement(
                 $source,
-                self::utc($occurredAt),
+                self::startOf($date),
                 new OrderTotals(Money::of($amount, 'GBP'), []),
                 $this->requireChart(),
             )
@@ -508,7 +517,7 @@ final class LedgerContext implements Context
     }
 
     #[When(
-        'a collected payment of :total GBP for principal :principal is journalled as :onward GBP owed onward, :fee GBP fee and :commission GBP commission',
+        ':total GBP is collected for principal :principal, split as :onward GBP owed to them, a :fee GBP fee and :commission GBP commission',
     )]
     public function aCollectedPaymentIsJournalled(
         string $total,
@@ -546,15 +555,17 @@ final class LedgerContext implements Context
         $this->requireRepository()->persist($ledger);
     }
 
-    #[When('that entry is reversed under event :reference')]
-    public function thatEntryIsReversedUnderEvent(string $reference): void
+    /**
+     * Reverses the last placement this scenario posted, under its own event so
+     * the reversal has a source distinct from the entry it undoes.
+     */
+    #[When('that entry is reversed')]
+    public function thatEntryIsReversedUnderEvent(): void
     {
-        if ($reference === '') {
-            throw new RuntimeException('A reversal reference cannot be empty.');
-        }
+        $placement = $this->lastPlacement ?? throw new RuntimeException('The scenario posted no placement.');
 
         $reversal = $this->lastPostedEntry()->reversedAs(
-            JournalSource::fromEvent($reference),
+            JournalSource::fromEvent("{$placement}:reversed"),
             Instant::of(1_750_000_500),
         );
 
@@ -613,7 +624,7 @@ final class LedgerContext implements Context
         }
     }
 
-    #[Then('the ledger refuses the posting with :message')]
+    #[Then('the ledger refuses the entry with :message')]
     public function theLedgerRefusesThePostingWith(string $message): void
     {
         $refusal = $this->periodRefusal ?? throw new RuntimeException('The ledger accepted it rather than refusing.');
@@ -623,7 +634,7 @@ final class LedgerContext implements Context
         }
     }
 
-    #[Then('the ledger refuses the close with :message')]
+    #[Then('the ledger refuses to close the books with :message')]
     public function theLedgerRefusesTheCloseWith(string $message): void
     {
         $refusal = $this->closeRefusal ?? throw new RuntimeException('The ledger closed rather than refusing.');
@@ -644,13 +655,18 @@ final class LedgerContext implements Context
     }
 
     /**
-     * One account's net across every entry in the persisted stream, debits minus
-     * credits — what a balance sheet would show for it, rather than one line of
-     * one entry.
+     * The tax liability for one code across every entry in the persisted stream,
+     * as the amount still owed: credits minus debits, which is the account's
+     * debits-minus-credits net with its sign turned round.
      */
-    #[Then('across the ledger :account nets to :amount GBP')]
-    public function acrossTheLedgerAnAccountNetsTo(string $account, string $amount): void
+    #[Then('the ledger shows :amount GBP of :code still owed')]
+    public function acrossTheLedgerAnAccountNetsTo(string $amount, string $code): void
     {
+        if ($code === '') {
+            throw new RuntimeException('A tax code cannot be empty.');
+        }
+
+        $account = "tax_liability:{$code}";
         $net = Money::zero('GBP');
 
         foreach ($this->persistedEvents() as $event) {
@@ -667,9 +683,9 @@ final class LedgerContext implements Context
             }
         }
 
-        if (!$net->isEqualTo(Money::of($amount, 'GBP'))) {
+        if (!$net->isEqualTo(Money::of($amount, 'GBP')->negated())) {
             throw new RuntimeException(
-                "Expected {$account} to net to GBP {$amount} across the ledger, but it nets to {$net}.",
+                "Expected GBP {$amount} of {$code} still owed across the ledger, but {$account} nets to {$net}.",
             );
         }
     }
@@ -684,7 +700,7 @@ final class LedgerContext implements Context
         }
     }
 
-    #[Then('no entry line touches :account')]
+    #[Then('the entry posts nothing to :account')]
     public function noEntryLineTouches(string $account): void
     {
         foreach ($this->lastPostedEntry()->lines as $line) {
@@ -694,7 +710,7 @@ final class LedgerContext implements Context
         }
     }
 
-    #[Then('the income credited totals exactly :amount GBP')]
+    #[Then('the entry credits exactly :amount GBP to income')]
     public function theIncomeCreditedTotalsExactly(string $amount): void
     {
         $income = Money::zero('GBP');
@@ -712,10 +728,10 @@ final class LedgerContext implements Context
         }
     }
 
-    #[Then('the ledger stream records :recorded transaction and :posted posted journal entry')]
-    #[Then('the ledger stream records :recorded transactions and :posted posted journal entries')]
-    #[Then('the ledger stream records :recorded transactions and :posted posted journal entry')]
-    #[Then('the ledger stream records :recorded transaction and :posted posted journal entries')]
+    #[Then('the ledger now holds :recorded transaction and :posted journal entry')]
+    #[Then('the ledger now holds :recorded transactions and :posted journal entries')]
+    #[Then('the ledger now holds :recorded transactions and :posted journal entry')]
+    #[Then('the ledger now holds :recorded transaction and :posted journal entries')]
     public function theLedgerStreamRecords(string $recorded, string $posted): void
     {
         [$transactions, $entries] = $this->persistedCounts();
@@ -728,7 +744,7 @@ final class LedgerContext implements Context
         }
     }
 
-    #[Then('the posted journal source is the transaction :transactionId')]
+    #[Then('the entry points back to transaction :transactionId')]
     public function thePostedJournalSourceIsTheTransaction(string $transactionId): void
     {
         if ($transactionId === '') {
@@ -742,7 +758,7 @@ final class LedgerContext implements Context
         }
     }
 
-    #[Then("the posted journal source references the order's placement event")]
+    #[Then("the entry points back to the order's placement")]
     public function thePostedJournalSourceReferencesThePlacement(): void
     {
         $reference = $this->placementReference ?? throw new RuntimeException('The scenario placed no order.');
@@ -761,6 +777,7 @@ final class LedgerContext implements Context
         $this->chart = $chart;
         $this->policy = $policy;
         $this->placementReference = null;
+        $this->lastPlacement = null;
         $this->placement = new DefaultPlacementPolicy();
         $this->refusal = null;
         $this->periodRefusal = null;
@@ -776,6 +793,7 @@ final class LedgerContext implements Context
             throw new RuntimeException('A placement reference cannot be empty.');
         }
 
+        $this->lastPlacement = $reference;
         $source = JournalSource::fromEvent($reference);
         $entry = $this
             ->requirePlacementPolicy()
@@ -787,10 +805,20 @@ final class LedgerContext implements Context
         $this->requireRepository()->persist($ledger);
     }
 
-    /** Brick's Instant has no parser, so a readable UTC wall-clock time is converted here. */
-    private static function utc(string $localDateTime): Instant
+    /** Midnight UTC at the start of a date, since Brick's Instant has no parser. */
+    private static function startOf(string $date): Instant
     {
-        return LocalDateTime::parse($localDateTime)->atTimeZone(TimeZone::utc())->getInstant();
+        return LocalDate::parse($date)->atTime(LocalTime::midnight())->atTimeZone(TimeZone::utc())->getInstant();
+    }
+
+    /** The placement event an order's entry points back to. */
+    private static function placementOf(string $order): string
+    {
+        if ($order === '') {
+            throw new RuntimeException('An order id cannot be empty.');
+        }
+
+        return "{$order}.placed";
     }
 
     private function postedEntryForTransaction(string $transactionId): JournalEntry

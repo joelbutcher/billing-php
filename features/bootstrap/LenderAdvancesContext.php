@@ -126,7 +126,7 @@ final class LenderAdvancesContext implements Context
         $this->fund($lender, $amount, $order, $provider);
     }
 
-    #[Given("the lender's clawback of :amount GBP of the advance is handled as a command")]
+    #[Given('the lender claws back :amount GBP of the advance')]
     public function theLendersClawbackIsHandled(string $amount): void
     {
         $this->handle(
@@ -140,37 +140,38 @@ final class LenderAdvancesContext implements Context
         );
     }
 
-    #[Given("the lender's clawback of :amount GBP under reference :ref is recorded")]
+    #[Given('the lender claws back :amount GBP under reference :ref')]
     public function theLendersClawbackIsRecordedUnderAReference(string $amount, string $ref): void
     {
         $this->clawBack($amount, $ref);
     }
 
-    #[When("the lender's clawback of :amount GBP under reference :ref is recorded again")]
+    #[When('the lender sends a clawback of :amount GBP under reference :ref again')]
     public function theLendersClawbackIsRecordedAgain(string $amount, string $ref): void
     {
         $this->clawBack($amount, $ref);
     }
 
-    #[When(':amount GBP of the advance is refunded to the lender under reference :ref')]
+    #[When('the lender is refunded :amount GBP under reference :ref')]
     public function theAdvanceIsRefundedUnderAReference(string $amount, string $ref): void
     {
         $this->refund($amount, [], $ref);
     }
 
-    #[When(':amount GBP of the advance, :tax GBP of it :code, is refunded to the lender')]
+    #[When(':amount GBP is refunded to the lender, including :tax GBP of :code')]
     public function theAdvanceIsRefundedToTheLender(string $amount, string $tax, string $code): void
     {
         $this->refund($amount, [new TaxTotal(self::code($code), self::gbp($tax))]);
     }
 
-    #[When(':amount GBP more of the advance is refunded to the lender')]
+    #[When(':amount GBP is refunded to the lender')]
+    #[When('another :amount GBP is refunded to the lender')]
     public function moreOfTheAdvanceIsRefundedToTheLender(string $amount): void
     {
         $this->refund($amount, []);
     }
 
-    #[Given('the lender pays :amount GBP of commission on the advance')]
+    #[Given('the lender pays :amount GBP of commission')]
     public function theLenderPaysCommission(string $amount): void
     {
         $this->handle(
@@ -184,7 +185,7 @@ final class LenderAdvancesContext implements Context
         );
     }
 
-    #[When('the lender takes back :amount GBP of its commission on the advance')]
+    #[When('the lender takes back :amount GBP of that commission')]
     public function theLenderTakesBackCommission(string $amount): void
     {
         $this->handle(
@@ -198,7 +199,9 @@ final class LenderAdvancesContext implements Context
         );
     }
 
-    #[When('the lender ends the agreement early, taking back :taken GBP under reference :ref because it was :reason:')]
+    #[When(
+        'the lender ends the agreement early and takes back :taken GBP under reference :ref because it was :reason:',
+    )]
     public function theLenderEndsTheAgreementEarly(string $taken, string $ref, string $reason, TableNode $parts): void
     {
         $undone = self::gbp('0.00');
@@ -209,9 +212,9 @@ final class LenderAdvancesContext implements Context
             $amount = self::gbp(Type\string()->coerce($row['amount'] ?? null));
 
             match ($row['part'] ?? null) {
-                'undone' => $undone = $amount,
+                'undoes the sale' => $undone = $amount,
                 'owed again' => $owedAgain = $amount,
-                default => throw new RuntimeException('A part is "undone" or "owed again".'),
+                default => throw new RuntimeException('A part is "undoes the sale" or "owed again".'),
             };
 
             // Every other column is a tax code, with the tax inside that part.
@@ -231,7 +234,7 @@ final class LenderAdvancesContext implements Context
     }
 
     #[When(
-        'the lender ends the agreement early, taking back :taken GBP with :undone GBP undone and :owedAgain GBP owed again',
+        'the lender ends the agreement early and takes back :taken GBP: :undone GBP to undo the sale and :owedAgain GBP owed again',
     )]
     public function theLenderEndsTheAgreementEarlyInParts(string $taken, string $undone, string $owedAgain): void
     {
@@ -247,7 +250,7 @@ final class LenderAdvancesContext implements Context
         $this->endEarly($taken, self::gbp($undone), $owedAgain, [], $ref, EndingReason::cancelled());
     }
 
-    #[Then('the advance has produced a :type transaction of :amount GBP')]
+    #[Then('the advance has produced a/an :type transaction of :amount GBP')]
     public function theAdvanceHasProduced(string $type, string $amount): void
     {
         $produced = $this->latestOfType($type);
@@ -265,7 +268,7 @@ final class LenderAdvancesContext implements Context
         Assert::assertCount($count, $this->transactions());
     }
 
-    #[Then('every transaction the advance produced is provenanced to it')]
+    #[Then('every transaction the advance produced points back to it')]
     public function everyTransactionIsProvenancedToTheAdvance(): void
     {
         Assert::assertNotEmpty($this->transactions());
@@ -276,7 +279,7 @@ final class LenderAdvancesContext implements Context
         }
     }
 
-    #[Then('the advance posts to :account')]
+    #[Then('the advance is booked to :account')]
     public function theAdvancePostsTo(string $account): void
     {
         $entry = new DefaultPostingPolicy()->post($this->transactions()[0], new DefaultChartOfAccounts());
@@ -288,7 +291,7 @@ final class LenderAdvancesContext implements Context
         Assert::assertSame([$account], $debited);
     }
 
-    #[Then('the refund to the lender relieves :amount GBP of :code')]
+    #[Then('the refund to the lender takes :amount GBP off the :code owed')]
     public function theRefundRelieves(string $amount, string $code): void
     {
         $refund = $this->latestOfType('refund_to_lender');
@@ -306,6 +309,9 @@ final class LenderAdvancesContext implements Context
     }
 
     #[Then('the advance is refused because :reason')]
+    #[Then('the refund is refused because :reason')]
+    #[Then('the clawback is refused because :reason')]
+    #[Then('the early ending is refused because :reason')]
     public function theAdvanceIsRefused(string $reason): void
     {
         Assert::assertNotNull($this->refusal, 'Nothing was refused.');
@@ -315,16 +321,16 @@ final class LenderAdvancesContext implements Context
         );
     }
 
-    #[Then('no advance has been opened')]
+    #[Then('no advance is opened')]
     public function noAdvanceHasBeenOpened(): void
     {
         Assert::assertNull($this->advance);
     }
 
-    #[Then('the advance records :eventName')]
-    public function theAdvanceRecords(string $eventName): void
+    #[Then('the clawback is recorded on the advance')]
+    public function theClawbackIsRecorded(): void
     {
-        Assert::assertContains($eventName, $this->recordedEventNames);
+        Assert::assertContains('billing.lender_advance.clawback_recorded', $this->recordedEventNames);
     }
 
     #[Given('lender :lender settles :amount GBP into the bank under statement :statement')]
@@ -494,7 +500,7 @@ final class LenderAdvancesContext implements Context
         Assert::assertSame([], $this->matchedReferences());
     }
 
-    #[Then('that transaction\'s provenance is the statement')]
+    #[Then('that transaction points back to the statement')]
     public function theTransactionIsProvenancedToTheStatement(): void
     {
         $net = $this->ingestedStatement()->recordedTransaction()->expect('The statement recorded no transaction.');

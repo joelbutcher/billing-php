@@ -43,6 +43,7 @@ use JoelButcher\Billing\Core\Shared\IdentifierNames;
 use JoelButcher\Billing\Infra\Allocation\Allocation;
 use JoelButcher\Billing\Infra\CustomerBalance\CustomerBalance;
 use JoelButcher\Billing\Infra\Financing\LenderAdvance;
+use JoelButcher\Billing\Infra\Financing\LenderStatement;
 use JoelButcher\Billing\Infra\Ledger\AgencyPlacement;
 use JoelButcher\Billing\Infra\Ledger\Ledger;
 use JoelButcher\Billing\Infra\Ledger\PrincipalTerms;
@@ -105,6 +106,7 @@ final class StoredClassNamesTest extends TestCase
         yield 'billing.customer_balance' => ['billing.customer_balance', CustomerBalance::class];
         yield 'billing.ledger' => ['billing.ledger', Ledger::class];
         yield 'billing.lender_advance' => ['billing.lender_advance', LenderAdvance::class];
+        yield 'billing.lender_statement' => ['billing.lender_statement', LenderStatement::class];
         yield 'billing.settlement' => ['billing.settlement', Settlement::class];
         yield 'billing.agency_placement' => [
             'billing.agency_placement',
@@ -185,7 +187,7 @@ final class StoredClassNamesTest extends TestCase
 
         self::assertSame([...$events, ...IdentifierNames::MAP, ...AggregateRootNames::MAP], BillingClassNames::map());
         self::assertCount(93, $events, 'docs/reference/event-names.md documents 93 events.');
-        self::assertCount(93 + 11 + 10, Dict\unique(BillingClassNames::map()), 'No two classes share a stored name.');
+        self::assertCount(93 + 11 + 11, Dict\unique(BillingClassNames::map()), 'No two classes share a stored name.');
     }
 
     #[Test]

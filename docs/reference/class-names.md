@@ -64,6 +64,7 @@ Written by `EventSourcedAggregateRootRepository` in the `__aggregate_root_type` 
 | `billing.customer_balance` | `CustomerBalance` | CustomerBalance |
 | `billing.ledger` | `Ledger` | Ledger |
 | `billing.lender_advance` | `LenderAdvance` | Financing |
+| `billing.lender_statement` | `LenderStatement` | Financing |
 | `billing.settlement` | `Settlement` | Settlement |
 | `billing.agency_placement` | `AgencyPlacement` | Ledger |
 | `billing.principal_terms` | `PrincipalTerms` | Ledger |

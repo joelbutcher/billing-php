@@ -7,6 +7,7 @@ namespace JoelButcher\Billing\Infra\Shared;
 use JoelButcher\Billing\Infra\Allocation\Allocation;
 use JoelButcher\Billing\Infra\CustomerBalance\CustomerBalance;
 use JoelButcher\Billing\Infra\Financing\LenderAdvance;
+use JoelButcher\Billing\Infra\Financing\LenderStatement;
 use JoelButcher\Billing\Infra\Ledger\AgencyPlacement;
 use JoelButcher\Billing\Infra\Ledger\Ledger;
 use JoelButcher\Billing\Infra\Ledger\PrincipalTerms;
@@ -39,6 +40,7 @@ final class AggregateRootNames
         CustomerBalance::class => 'billing.customer_balance',
         Ledger::class => 'billing.ledger',
         LenderAdvance::class => 'billing.lender_advance',
+        LenderStatement::class => 'billing.lender_statement',
         Settlement::class => 'billing.settlement',
         AgencyPlacement::class => 'billing.agency_placement',
         PrincipalTerms::class => 'billing.principal_terms',

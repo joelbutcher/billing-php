@@ -358,7 +358,7 @@ final class ProcessContext implements Context
         }
     }
 
-    #[Given('the customer holds :amount GBP of internal credit')]
+    #[Given('the customer has :amount GBP of credit on their account')]
     public function theCustomerHoldsInternalCredit(string $amount): void
     {
         $this->beginStep();
@@ -369,21 +369,22 @@ final class ProcessContext implements Context
         $this->balance = $balance;
     }
 
-    #[Given('an order of :amount GBP awaiting payment')]
+    #[Given('an order for :amount GBP is awaiting payment')]
+    #[When('an order for :amount GBP is placed')]
     public function anOrderAwaitingPayment(string $amount): void
     {
         $this->beginStep();
         $this->placeOrder('order-1', $amount);
     }
 
-    #[Given('a second order of :amount GBP awaiting payment')]
+    #[Given('a second order for :amount GBP is awaiting payment')]
     public function aSecondOrderAwaitingPayment(string $amount): void
     {
         $this->beginStep();
         $this->placeOrder('order-2', $amount);
     }
 
-    #[Given('a captured payment of :amount GBP is allocated to the order')]
+    #[Given('a deposit of :amount GBP has already been put towards the order')]
     public function aCapturedPaymentIsAllocated(string $amount): void
     {
         $this->beginStep();
@@ -394,7 +395,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Given('the lender advances :amount GBP for that order')]
+    #[Given('the lender advances :amount GBP for the order')]
     public function theLenderAdvancesForThatOrder(string $amount): void
     {
         $this->advance([OrderId::fromString('order-1')], $amount);
@@ -433,7 +434,7 @@ final class ProcessContext implements Context
      * The order records your suspension, but the payment deadline fires before the sagas hear of
      * it: the settlement process commands the expiry while the order is already suspended.
      */
-    #[When("you suspend the order's settlement as its payment deadline fires")]
+    #[When("you suspend the order's settlement just as its payment deadline passes")]
     public function youSuspendAsTheDeadlineFires(): void
     {
         $this->beginStep();
@@ -447,7 +448,9 @@ final class ProcessContext implements Context
      * As above, but the suspension is held back: the sagas hear of it only when a later step
      * delivers it.
      */
-    #[When("you suspend the order's settlement as its payment deadline fires, and the sagas hear of it late")]
+    #[When(
+        "you suspend the order's settlement just as its payment deadline passes, and news of the suspension is delayed",
+    )]
     public function youSuspendAsTheDeadlineFiresHeardLate(): void
     {
         $this->beginStep();
@@ -456,8 +459,8 @@ final class ProcessContext implements Context
         $this->fireDeadline($this->liveDeadline());
     }
 
-    #[When('the suspension is delivered again')]
-    #[When('the suspension finally reaches the sagas')]
+    #[When('the suspension arrives again')]
+    #[When('the delayed suspension finally arrives')]
     public function theSuspensionIsDeliveredAgain(): void
     {
         $this->beginStep();
@@ -467,7 +470,7 @@ final class ProcessContext implements Context
         $this->deliverOrderFact($this->lastSuspension);
     }
 
-    #[When('the resume is delivered again')]
+    #[When('the resume arrives again')]
     public function theResumeIsDeliveredAgain(): void
     {
         $this->beginStep();
@@ -477,7 +480,7 @@ final class ProcessContext implements Context
         $this->deliverOrderFact($this->lastResume);
     }
 
-    #[Given('an ingested settlement report')]
+    #[Given('a settlement report from stripe has been received')]
     public function anIngestedSettlementReport(): void
     {
         $this->beginStep();
@@ -500,7 +503,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Given('an unmatched line was detected')]
+    #[Given('a line in the report was found to match no payment')]
     public function anUnmatchedLineWasDetected(): void
     {
         $this->anUnmatchedLineIsDetected();
@@ -508,14 +511,14 @@ final class ProcessContext implements Context
 
     // ----------------------------------------------------------------- When --
 
-    #[When('the allocation confirms the advance')]
+    #[When("the advance's allocation is confirmed")]
     public function theAllocationConfirmsTheAdvance(): void
     {
         $this->beginStep();
         $this->confirmAllocations();
     }
 
-    #[When('the allocation confirms the advance and the order is marked paid')]
+    #[When("the advance's allocation is confirmed and the order is marked paid")]
     public function theAllocationConfirmsAndTheOrderIsMarkedPaid(): void
     {
         $this->beginStep();
@@ -523,14 +526,14 @@ final class ProcessContext implements Context
         $this->recomputePaidState('order-1');
     }
 
-    #[When('the allocation confirms the reversal')]
+    #[When('the reversal is confirmed')]
     public function theAllocationConfirmsTheReversal(): void
     {
         $this->beginStep();
         $this->confirmReversals();
     }
 
-    #[When('the funding message is redelivered')]
+    #[When("the lender's funding message arrives again")]
     public function theFundingMessageIsRedelivered(): void
     {
         Assert::assertNotNull($this->lastAdvance, 'No advance has been delivered.');
@@ -538,13 +541,13 @@ final class ProcessContext implements Context
         $this->advance(...$this->lastAdvance);
     }
 
-    #[When('the clawback message is redelivered')]
+    #[When('the clawback message arrives again')]
     public function theClawbackMessageIsRedelivered(): void
     {
         $this->clawBack('900.00');
     }
 
-    #[When('the same discrepancy is redelivered')]
+    #[When('the same unmatched line is reported again')]
     public function theSameDiscrepancyIsRedelivered(): void
     {
         $this->beginStep();
@@ -569,20 +572,20 @@ final class ProcessContext implements Context
         $this->clawBack($amount);
     }
 
-    #[When('the payment deadline fires')]
+    #[When('the payment deadline passes')]
     public function thePaymentDeadlineFires(): void
     {
         $this->beginStep();
         $this->fireDeadline($this->liveDeadline());
     }
 
-    #[Given('the order\'s paid event is slow to reach the sagas')]
+    #[Given('news that the order is paid is delayed')]
     public function theOrdersPaidEventIsSlowToReachTheSagas(): void
     {
         $this->holdingPaidEvents = true;
     }
 
-    #[When('the order\'s paid event reaches the sagas')]
+    #[When('the news that the order is paid arrives')]
     public function theOrdersPaidEventReachesTheSagas(): void
     {
         $this->beginStep();
@@ -597,7 +600,7 @@ final class ProcessContext implements Context
         }
     }
 
-    #[Then('the order refused the expiry')]
+    #[Then('the order refuses to expire')]
     public function theOrderRefusedTheExpiry(): void
     {
         Assert::assertNotEmpty(Vec\filter(
@@ -606,7 +609,7 @@ final class ProcessContext implements Context
         ));
     }
 
-    #[When('the original payment deadline fires late')]
+    #[When('the cancelled payment deadline goes off anyway')]
     public function theOriginalPaymentDeadlineFiresLate(): void
     {
         // Cancellation races with firing, and cancellation at the port may be best-effort:
@@ -618,7 +621,7 @@ final class ProcessContext implements Context
         $this->fireDeadline(DeadlineId::fromString($this->cancelled[0]));
     }
 
-    #[When('an unmatched line is detected')]
+    #[When('a line in the report is found to match no payment')]
     public function anUnmatchedLineIsDetected(): void
     {
         $this->beginStep();
@@ -629,7 +632,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[When('a payout mismatch is detected')]
+    #[When('the payout is found not to match the report')]
     public function aPayoutMismatchIsDetected(): void
     {
         $this->beginStep();
@@ -644,7 +647,7 @@ final class ProcessContext implements Context
 
     // ----------------------------------------------------------------- Then --
 
-    #[Then('the lender advance is allocated to the order\'s obligation')]
+    #[Then('the advance is put towards the order as money from the lender')]
     public function theLenderAdvanceIsAllocated(): void
     {
         $allocated = $this->commandsOfType(AllocateFunding::class);
@@ -660,7 +663,7 @@ final class ProcessContext implements Context
         }
     }
 
-    #[Then('the advance\'s allocation is reversed')]
+    #[Then('the advance is taken off the order')]
     public function theAdvancesAllocationIsReversed(): void
     {
         Assert::assertNotEmpty(
@@ -669,19 +672,19 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('the order\'s allocation has :amount GBP remaining')]
+    #[Then('the order has :amount GBP unpaid')]
     public function theOrdersAllocationHasRemaining(string $amount): void
     {
         $this->assertRemaining('order-1', $amount);
     }
 
-    #[Then('the second order\'s allocation has :amount GBP remaining')]
+    #[Then('the second order has :amount GBP unpaid')]
     public function theSecondOrdersAllocationHasRemaining(string $amount): void
     {
         $this->assertRemaining('order-2', $amount);
     }
 
-    #[Then('the financed order state is :state')]
+    #[Then('the order is marked as :state')]
     public function theFinancedOrderStateIs(string $state): void
     {
         $this->recomputePaidState('order-1');
@@ -695,7 +698,7 @@ final class ProcessContext implements Context
         Assert::assertSame('expired', $this->orders['order-1']->state()->value);
     }
 
-    #[Then('the lender advance saga is still awaiting its allocation')]
+    #[Then('the advance is still waiting for its allocation to be confirmed')]
     public function theLenderAdvanceSagaIsStillAwaitingItsAllocation(): void
     {
         // Emitting AllocateFunding is a request, not an outcome: Allocation owns its cap,
@@ -704,13 +707,13 @@ final class ProcessContext implements Context
         Assert::assertNotEmpty($this->advanceSaga()->state()->awaiting);
     }
 
-    #[Then('the lender advance saga is complete')]
+    #[Then('handling of the advance is finished')]
     public function theLenderAdvanceSagaIsComplete(): void
     {
         Assert::assertTrue($this->advanceSaga()->isComplete());
     }
 
-    #[Then('no business event has been raised yet')]
+    #[Then('the business has not been told yet')]
     public function noBusinessEventHasBeenRaisedYet(): void
     {
         Assert::assertEmpty(
@@ -719,7 +722,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('a business event is raised for downstream action')]
+    #[Then('the business is told the advance was taken back from the order')]
     public function aBusinessEventIsRaised(): void
     {
         $raised = $this->notificationsOfType(LenderAdvanceReturned::class);
@@ -732,7 +735,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('the saga decides nothing further')]
+    #[Then('nothing more happens')]
     public function theSagaDecidesNothingFurther(): void
     {
         foreach ($this->stepReactions as $reaction) {
@@ -751,7 +754,7 @@ final class ProcessContext implements Context
         Assert::assertTrue($this->settlement()->state()->deadline->isNone(), 'A held order has no deadline.');
     }
 
-    #[Then('the pending payment deadline is cancelled')]
+    #[Then('the payment deadline is cancelled')]
     public function thePendingPaymentDeadlineIsCancelled(): void
     {
         Assert::assertCount(
@@ -778,7 +781,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('a payment deadline is scheduled :days days after the resume')]
+    #[Then('a new payment deadline is set :days days after the resume')]
     public function aPaymentDeadlineIsScheduledAfterTheResume(int $days): void
     {
         $scheduled = $this->deadlinesOfType(ScheduleDeadline::class);
@@ -793,13 +796,13 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('a fallback payment method is requested')]
+    #[Then('the customer is asked for another way to pay')]
     public function aFallbackPaymentMethodIsRequested(): void
     {
         Assert::assertNotEmpty($this->notificationsOfType(FallbackPaymentMethodRequested::class));
     }
 
-    #[Then('no fallback payment method is requested')]
+    #[Then('the customer is not asked for another way to pay')]
     public function noFallbackPaymentMethodIsRequested(): void
     {
         Assert::assertEmpty(
@@ -808,25 +811,25 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('the settlement process is awaiting its allocation')]
+    #[Then("the order's settlement is waiting for the allocation")]
     public function theSettlementProcessIsAwaitingItsAllocation(): void
     {
         Assert::assertSame(SettlementPhase::AwaitingAllocation, $this->settlement()->state()->phase);
     }
 
-    #[Then('the settlement process is not complete')]
+    #[Then("the order's settlement is still open")]
     public function theSettlementProcessIsNotComplete(): void
     {
         Assert::assertFalse($this->settlement()->isComplete());
     }
 
-    #[Then('the settlement process is complete')]
+    #[Then("the order's settlement is closed")]
     public function theSettlementProcessIsComplete(): void
     {
         Assert::assertTrue($this->settlement()->isComplete());
     }
 
-    #[Then('the discrepancy is escalated for investigation')]
+    #[Then('the problem is passed to someone to investigate')]
     public function theDiscrepancyIsEscalated(): void
     {
         Assert::assertCount(
@@ -836,7 +839,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('the escalation carries the whole unmatched line')]
+    #[Then('they are shown the whole unmatched line')]
     public function theEscalationCarriesTheWholeLine(): void
     {
         $escalations = $this->notificationsOfType(SettlementDiscrepancyEscalated::class);
@@ -847,7 +850,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('no command is issued to resolve it')]
+    #[Then('nothing is done to fix it automatically')]
     public function noCommandIsIssuedToResolveIt(): void
     {
         foreach ($this->stepReactions as $reaction) {
@@ -859,7 +862,7 @@ final class ProcessContext implements Context
         }
     }
 
-    #[Then(':count discrepancies have been escalated in total')]
+    #[Then(':count problems have been passed on in total')]
     public function discrepanciesHaveBeenEscalatedInTotal(int $count): void
     {
         Assert::assertCount($count, $this->reconciliation()->state()->escalated);
@@ -867,7 +870,7 @@ final class ProcessContext implements Context
 
     // --------------------------------------------- Payment collection steps --
 
-    #[Given('a card authorization of :amount GBP for that order')]
+    #[Given('a card payment of :amount GBP is authorised for the order')]
     public function aCardAuthorization(string $amount): void
     {
         $this->beginStep();
@@ -889,7 +892,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Given('a card payment of :amount GBP captured for that order')]
+    #[Given('the customer has paid :amount GBP by card')]
     public function aCardPaymentCaptured(string $amount): void
     {
         $this->aCardAuthorization($amount);
@@ -950,7 +953,7 @@ final class ProcessContext implements Context
         }
     }
 
-    #[Given('a direct debit collection of :amount GBP submitted for that order')]
+    #[Given('a direct debit of :amount GBP has been submitted for the order')]
     public function aDirectDebitCollectionSubmitted(string $amount): void
     {
         $this->beginStep();
@@ -965,7 +968,7 @@ final class ProcessContext implements Context
     }
 
     /** Behat matches step text regardless of the Gherkin keyword, so one definition serves both uses. */
-    #[Given('a refund of :amount GBP is requested against that payment')]
+    #[Given('the customer asks for a refund of :amount GBP')]
     public function aRefundIsRequested(string $amount): void
     {
         $this->beginStep();
@@ -985,7 +988,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[When('an instant card payment of :amount GBP is captured for that order')]
+    #[When('the customer makes a one-off card payment of :amount GBP')]
     public function anInstantCardPaymentIsCaptured(string $amount): void
     {
         // No authorization and no mandate: the one-shot family neither AuthCaptureProcess nor
@@ -997,7 +1000,7 @@ final class ProcessContext implements Context
         $this->captureInstantCharge($payment, $amount, 'gw-instant-1');
     }
 
-    #[Given('an instant card payment of :amount GBP was captured before the order existed')]
+    #[Given('the customer made a one-off card payment of :amount GBP before the order existed')]
     public function anInstantCapturePrecededTheOrder(string $amount): void
     {
         // Cross-stream dispatch is unordered, so this really happens. No allocations are
@@ -1017,8 +1020,8 @@ final class ProcessContext implements Context
         );
     }
 
-    #[When('an instant card payment of :amount GBP is declined for that order')]
-    #[Given('an instant card payment of :amount GBP was declined for that order')]
+    #[When('a one-off card payment of :amount GBP is declined')]
+    #[Given('a one-off card payment of :amount GBP was declined')]
     public function anInstantCardPaymentIsDeclined(string $amount): void
     {
         $this->beginStep();
@@ -1026,7 +1029,7 @@ final class ProcessContext implements Context
         $this->declinePayment('gw-decline-1');
     }
 
-    #[When('the decline webhook is redelivered')]
+    #[When('news of the decline arrives again')]
     public function theDeclineWebhookIsRedelivered(): void
     {
         $this->beginStep();
@@ -1037,7 +1040,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Given('a card authorization was requested for :amount GBP on that order')]
+    #[Given('a card payment of :amount GBP is waiting to be authorised')]
     public function aCardAuthorizationWasRequested(string $amount): void
     {
         // Initiated but never authorized: the gateway has yet to answer, which is the
@@ -1046,14 +1049,14 @@ final class ProcessContext implements Context
         $this->initiatePayment(MethodFamily::AuthCapture, $amount, 'stripe');
     }
 
-    #[When('the gateway declines the authorization')]
+    #[When('the card provider declines the authorisation')]
     public function theGatewayDeclinesTheAuthorization(): void
     {
         $this->beginStep();
         $this->declinePayment('gw-auth-decline-1');
     }
 
-    #[When('the instant capture webhook is redelivered')]
+    #[When('news of the one-off card payment arrives again')]
     public function theInstantCaptureWebhookIsRedelivered(): void
     {
         $this->beginStep();
@@ -1071,13 +1074,13 @@ final class ProcessContext implements Context
         $this->settleAllocations();
     }
 
-    #[Then('the collected order state is :state')]
+    #[Then('the order shows as :state')]
     public function theOrderStateIs(string $state): void
     {
         Assert::assertSame($state, $this->orders['order-1']->state()->value);
     }
 
-    #[Then(':amount GBP of internal credit is applied to the order')]
+    #[Then(":amount GBP of the customer's credit is put towards the order")]
     public function internalCreditIsAppliedToTheOrder(string $amount): void
     {
         $applied = Money::of($amount, self::CURRENCY);
@@ -1093,7 +1096,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('the customer has :amount GBP of internal credit left')]
+    #[Then('the customer has :amount GBP of credit left')]
     public function theCustomerHasInternalCreditLeft(string $amount): void
     {
         $balance = $this->balance;
@@ -1104,13 +1107,13 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('no internal credit was drawn on')]
+    #[Then("none of the customer's credit is used")]
     public function noInternalCreditWasDrawnOn(): void
     {
         Assert::assertSame([], $this->commandsOfType(ApplyBalanceToOrder::class));
     }
 
-    #[Then('the order is funded by :balance GBP of balance and :charge GBP of gateway charge')]
+    #[Then('the order is paid with :balance GBP of credit and :charge GBP by card')]
     public function theOrderIsFundedByBothSources(string $balance, string $charge): void
     {
         $order = OrderId::fromString('order-1');
@@ -1125,7 +1128,7 @@ final class ProcessContext implements Context
         )->isEqualTo(Money::of($charge, self::CURRENCY)));
     }
 
-    #[When('the gateway captures the authorization')]
+    #[When('the authorised payment is captured')]
     public function theGatewayCapturesTheAuthorization(): void
     {
         $this->beginStep();
@@ -1135,14 +1138,14 @@ final class ProcessContext implements Context
         );
     }
 
-    #[When('the gateway captures :amount GBP of the authorization')]
+    #[When(':amount GBP of the authorised payment is captured')]
     public function theGatewayCapturesPartOfTheAuthorization(string $amount): void
     {
         $this->beginStep();
         $this->captureAuthorization($amount, 'gw-capture-1');
     }
 
-    #[When('the capture webhook is redelivered')]
+    #[When('news of the capture arrives again')]
     public function theCaptureWebhookIsRedelivered(): void
     {
         $this->beginStep();
@@ -1159,7 +1162,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[When('the authorization window fires')]
+    #[When("the authorisation's time limit passes")]
     public function theAuthorizationWindowFires(): void
     {
         $this->fireArmed(
@@ -1187,21 +1190,21 @@ final class ProcessContext implements Context
         $this->deliver(new OrderExpired($expiredAt), OrderId::fromString('order-1'));
     }
 
-    #[When('the scheme confirms the collection')]
+    #[When('the direct debit is confirmed')]
     public function theSchemeConfirmsTheCollection(): void
     {
         $this->beginStep();
         $this->confirmCollection(Instant::of(self::PLACED_AT + 86_400));
     }
 
-    #[When('the scheme confirms the collection :days days later')]
+    #[When('the direct debit is confirmed :days days later')]
     public function theSchemeConfirmsTheCollectionDaysLater(int $days): void
     {
         $this->beginStep();
         $this->confirmCollection(Instant::of(self::PLACED_AT + ($days * 86_400)));
     }
 
-    #[When('the confirmation window fires')]
+    #[When('the time limit for confirming the direct debit passes')]
     public function theConfirmationWindowFires(): void
     {
         $this->fireArmed(
@@ -1210,7 +1213,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[When('the scheme charges the payment back')]
+    #[When("the customer's bank charges the payment back")]
     public function theSchemeChargesThePaymentBack(): void
     {
         $this->beginStep();
@@ -1225,7 +1228,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[When('the scheme resolves the dispute in the merchant\'s favour')]
+    #[When("the dispute is decided in the merchant's favour")]
     public function theSchemeResolvesTheDispute(): void
     {
         $this->beginStep();
@@ -1241,7 +1244,7 @@ final class ProcessContext implements Context
         $this->confirmAllocations();
     }
 
-    #[When('the scheme resolves the dispute against the merchant')]
+    #[When('the dispute is decided against the merchant')]
     public function theSchemeResolvesTheDisputeAgainstTheMerchant(): void
     {
         $this->beginStep();
@@ -1278,7 +1281,7 @@ final class ProcessContext implements Context
         $this->deliver(new OrderCompleted(), OrderId::fromString('order-1'));
     }
 
-    #[Then('an overpayment of :amount GBP is detected')]
+    #[Then(':amount GBP is recorded as an overpayment')]
     public function anOverpaymentIsDetected(string $amount): void
     {
         Assert::assertCount(1, $this->overpayments, 'exactly one overpayment must have been reported');
@@ -1288,7 +1291,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('no payment deadline is scheduled after the reversal')]
+    #[Then('no new payment deadline is set')]
     public function noPaymentDeadlineIsScheduledAfterTheReversal(): void
     {
         // The placement's deadline is the only one ever armed, and it has been stood down.
@@ -1302,20 +1305,20 @@ final class ProcessContext implements Context
         Assert::assertTrue($this->settlement()->state()->deadline->isNone());
     }
 
-    #[Then('the settlement process is still following payments')]
+    #[Then("the order's settlement is still watching for payments")]
     public function theSettlementProcessIsStillFollowingPayments(): void
     {
         Assert::assertSame(SettlementPhase::Paid, $this->settlement()->state()->phase);
         Assert::assertFalse($this->settlement()->isComplete());
     }
 
-    #[Then('the dispute is reported closed')]
+    #[Then('the business is told the dispute is closed')]
     public function theDisputeIsReportedClosed(): void
     {
         Assert::assertCount(1, $this->notificationsOfType(PaymentDisputeClosed::class));
     }
 
-    #[When('the gateway pays the refund out')]
+    #[When('the payment provider pays the refund out')]
     public function theGatewayPaysTheRefundOut(): void
     {
         $this->beginStep();
@@ -1326,7 +1329,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[When('the provider reverses the refund')]
+    #[When('the payment provider reverses the refund')]
     public function theProviderReversesTheRefund(): void
     {
         $this->beginStep();
@@ -1342,14 +1345,14 @@ final class ProcessContext implements Context
         );
     }
 
-    #[When('the allocation confirms the restoration')]
+    #[When('the restoration is confirmed')]
     public function theAllocationConfirmsTheRestoration(): void
     {
         $this->beginStep();
         $this->confirmAllocations();
     }
 
-    #[Then('the refund reversal is settled with :amount GBP restored')]
+    #[Then('the business is told :amount GBP was put back when the refund was reversed')]
     public function theRefundReversalIsSettledWith(string $amount): void
     {
         $events = $this->notificationsOfType(RefundReversalSettled::class);
@@ -1376,22 +1379,18 @@ final class ProcessContext implements Context
         );
     }
 
-    #[When('the lender ends the agreement early, taking back :taken GBP of which :undone GBP undoes the sale')]
+    #[When('the lender ends the agreement early and takes back :taken GBP, of which :undone GBP undoes the sale')]
     public function theLenderEndsTheAgreementEarly(string $taken, string $undone): void
     {
         $this->endEarly('END-1', 'cancelled', $taken, $undone);
     }
 
     #[When(
-        'the lender ends the agreement early because it :reason, taking back :taken GBP under reference :reference, of which :undone GBP undoes the sale',
+        'the lender ends the agreement early because the customer :reason and takes back :taken GBP, of which :undone GBP undoes the sale',
     )]
-    public function theLenderEndsTheAgreementEarlyForAReason(
-        string $reason,
-        string $taken,
-        string $reference,
-        string $undone,
-    ): void {
-        $this->endEarly($reference, $reason, $taken, $undone);
+    public function theLenderEndsTheAgreementEarlyForAReason(string $reason, string $taken, string $undone): void
+    {
+        $this->endEarly('DEF-1', $reason, $taken, $undone);
     }
 
     /**
@@ -1443,7 +1442,7 @@ final class ProcessContext implements Context
 
     // ------------------------------------------- Payment collection asserts --
 
-    #[Then('the authorization window is cancelled')]
+    #[Then("the authorisation's time limit is cancelled")]
     public function theAuthorizationWindowIsCancelled(): void
     {
         Assert::assertNotEmpty(
@@ -1452,7 +1451,7 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('the authorization window is still armed')]
+    #[Then("the authorisation's time limit still stands")]
     public function theAuthorizationWindowIsStillArmed(): void
     {
         Assert::assertSame(
@@ -1462,25 +1461,31 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('the confirmation window is cancelled')]
+    #[Then('the time limit for confirming it is cancelled')]
     public function theConfirmationWindowIsCancelled(): void
     {
         Assert::assertNotEmpty($this->deadlinesOfType(CancelDeadline::class));
     }
 
-    #[Then('the coordinated payment\'s state is :state')]
-    public function theCoordinatedPaymentsStateIs(string $state): void
+    #[Then('the authorisation has expired')]
+    public function theAuthorizationHasExpired(): void
     {
-        Assert::assertSame($state, $this->payments[self::PAYMENT]->state()->value);
+        Assert::assertSame('authorization_expired', $this->payments[self::PAYMENT]->state()->value);
     }
 
-    #[Then('an overdue confirmation is escalated')]
+    #[Then('the money held on the card is released')]
+    public function theMoneyHeldOnTheCardIsReleased(): void
+    {
+        Assert::assertSame('voided', $this->payments[self::PAYMENT]->state()->value);
+    }
+
+    #[Then('someone is told the direct debit is overdue')]
     public function anOverdueConfirmationIsEscalated(): void
     {
         Assert::assertCount(1, $this->notificationsOfType(DirectDebitConfirmationOverdue::class));
     }
 
-    #[Then('no compensating command is issued')]
+    #[Then('nothing is taken off the order')]
     public function noCompensatingCommandIsIssued(): void
     {
         Assert::assertSame(
@@ -1490,13 +1495,13 @@ final class ProcessContext implements Context
         );
     }
 
-    #[Then('no chargeback business event has been raised yet')]
+    #[Then('the business has not been told of the chargeback yet')]
     public function noChargebackBusinessEventYet(): void
     {
         Assert::assertSame([], $this->notificationsOfType(PaymentChargedBack::class));
     }
 
-    #[Then('a chargeback business event is raised')]
+    #[Then('the business is told of the chargeback')]
     public function aChargebackBusinessEventIsRaised(): void
     {
         $events = $this->notificationsOfType(PaymentChargedBack::class);
@@ -1505,7 +1510,7 @@ final class ProcessContext implements Context
         Assert::assertNotEmpty($events[0]->orders, 'it must name the order whose reversal landed');
     }
 
-    #[Then('the refund is settled for :amount GBP')]
+    #[Then('the business is told the :amount GBP refund is complete')]
     public function theRefundIsSettledFor(string $amount): void
     {
         $events = $this->notificationsOfType(RefundSettled::class);
@@ -1514,7 +1519,7 @@ final class ProcessContext implements Context
         Assert::assertTrue($events[0]->reversed->isEqualTo(Money::of($amount, self::CURRENCY)));
     }
 
-    #[Then('a lender return business event is raised for :amount GBP')]
+    #[Then('the business is told :amount GBP went back to the lender')]
     public function aLenderReturnBusinessEventIsRaisedFor(string $amount): void
     {
         $events = $this->notificationsOfType(LenderAdvanceReturned::class);
@@ -1523,7 +1528,7 @@ final class ProcessContext implements Context
         Assert::assertTrue($events[0]->reversed->isEqualTo(Money::of($amount, self::CURRENCY)));
     }
 
-    #[Then('a business event says :undone GBP of the order was refunded and :owedAgain GBP is owed again')]
+    #[Then('the business is told :undone GBP of the order was refunded and :owedAgain GBP is owed again')]
     public function aBusinessEventSaysWhatWasRefundedAndWhatIsOwedAgain(string $undone, string $owedAgain): void
     {
         $events = $this->notificationsOfType(LenderAdvanceEndingReturned::class);
@@ -1566,7 +1571,7 @@ final class ProcessContext implements Context
     }
 
     #[Then(
-        'a business event says the ending was :reason, :undone GBP of the order was refunded and :owedAgain GBP is owed again',
+        'the business is told the customer :reason, :undone GBP of the order was refunded and :owedAgain GBP is owed again',
     )]
     public function aBusinessEventSaysWhyTheEndingHappenedAndWhatIsOwedAgain(
         string $reason,

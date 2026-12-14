@@ -67,7 +67,16 @@ final class PaymentsContext implements Context
 
     private ?Provider $provider = null;
 
-    #[Given('an instant payment of :amount GBP initiated with :provider')]
+    /**
+     * The payment ignores a gateway event id it has already seen, so each step that
+     * stands for a new notification needs its own id. Scenarios name an id only
+     * when the repeat is what they test.
+     */
+    private int $notifications = 0;
+
+    private ?Money $lastCaptured = null;
+
+    #[Given('an immediate card payment of :amount GBP is started through :provider')]
     public function anInstantPayment(string $amount, string $provider): void
     {
         $this->reset();
@@ -89,13 +98,15 @@ final class PaymentsContext implements Context
      * is left of the hold. Stated as the bare step so a scenario that needs the permissive
      * shape has to say so.
      */
-    #[Given('an authorized payment of :amount GBP with :provider')]
+    #[Given('a card payment of :amount GBP is authorised through :provider')]
     public function anAuthorizedPayment(string $amount, string $provider): void
     {
         $this->authorizeWith($amount, $provider, AuthorizationTerms::singleCapture(Money::of($amount, 'GBP')));
     }
 
-    #[Given('an authorized payment of :amount GBP with :provider whose hold survives partial capture')]
+    #[Given(
+        'a card payment of :amount GBP is authorised through :provider, and the hold stays open after a partial capture',
+    )]
     public function anAuthorizedPaymentWhoseHoldSurvives(string $amount, string $provider): void
     {
         $this->authorizeWith(
@@ -105,7 +116,7 @@ final class PaymentsContext implements Context
         );
     }
 
-    #[Given('an authorized payment of :amount GBP with :provider with an overcapture allowance of :allowance GBP')]
+    #[Given('a card payment of :amount GBP is authorised through :provider, with room to capture :allowance GBP more')]
     public function anAuthorizedPaymentWithAnOvercaptureAllowance(
         string $amount,
         string $provider,
@@ -132,7 +143,7 @@ final class PaymentsContext implements Context
         $this->attempts[] = $payment;
     }
 
-    #[Given('a recurring payment of :amount GBP with :provider chained to network transaction :reference')]
+    #[Given('a renewal payment of :amount GBP through :provider that follows network reference :reference')]
     public function aRecurringPayment(string $amount, string $provider, string $reference): void
     {
         $this->reset();
@@ -150,7 +161,7 @@ final class PaymentsContext implements Context
         );
     }
 
-    #[Given('a recurring payment of :amount GBP with :provider and no stored credential')]
+    #[Given('a renewal payment of :amount GBP through :provider with no saved card details')]
     public function aRecurringPaymentWithNoCredential(string $amount, string $provider): void
     {
         $this->reset();
@@ -172,7 +183,7 @@ final class PaymentsContext implements Context
         }
     }
 
-    #[Given('a direct-debit collection of :amount GBP submitted with :provider')]
+    #[Given('a direct debit of :amount GBP is sent to :provider')]
     public function aDirectDebitSubmitted(string $amount, string $provider): void
     {
         $this->reset();
@@ -191,7 +202,7 @@ final class PaymentsContext implements Context
         $this->attempts[] = $payment;
     }
 
-    #[Given('a confirmed direct-debit payment of :amount GBP with :provider')]
+    #[Given('a direct debit of :amount GBP has been collected by :provider')]
     public function aConfirmedDirectDebit(string $amount, string $provider): void
     {
         $this->aDirectDebitSubmitted($amount, $provider);
@@ -203,7 +214,7 @@ final class PaymentsContext implements Context
         );
     }
 
-    #[When('the recurring charge is sent to the gateway')]
+    #[When('the renewal is sent to the gateway')]
     public function theRecurringChargeIsSent(): void
     {
         $payment = $this->latest();
@@ -227,36 +238,51 @@ final class PaymentsContext implements Context
         $result->expect('The fake gateway acks by default.');
     }
 
-    #[When('the scheme issues network transaction :reference')]
+    #[When('the card network gives the payment the reference :reference')]
     public function theSchemeIssuesANetworkTransaction(string $reference): void
     {
         $this->latest()->recordNetworkTransaction($this->ref('network_transaction', $reference));
     }
 
-    #[When('the gateway requires payer action')]
+    #[When('the gateway asks the payer to confirm the payment with their bank')]
     public function theGatewayRequiresPayerAction(): void
     {
         $this->latest()->requireAction($this->ref('action', 'act-1'));
     }
 
-    #[When('the gateway confirms capture of :amount GBP via event :eventId')]
-    public function theGatewayConfirmsCapture(string $amount, string $eventId): void
+    #[When('the gateway confirms it captured :amount GBP')]
+    public function theGatewayConfirmsCapture(string $amount): void
     {
+        $this->theGatewayConfirmsCaptureInNotification($amount, $this->nextNotification());
+    }
+
+    #[When('the gateway confirms it captured :amount GBP in notification :eventId')]
+    public function theGatewayConfirmsCaptureInNotification(string $amount, string $eventId): void
+    {
+        if ($eventId === '') {
+            throw new RuntimeException('A gateway event id cannot be empty.');
+        }
+
+        $this->lastCaptured = Money::of($amount, 'GBP');
         $this->latest()->capture(
-            Money::of($amount, 'GBP'),
+            $this->lastCaptured,
             $this->ref('charge', 'ch-1'),
             $eventId,
             Instant::of(1_750_000_000),
         );
     }
 
-    #[When('the same capture webhook :eventId is delivered again')]
+    #[When('notification :eventId arrives again')]
     public function theSameCaptureWebhookIsDeliveredAgain(string $eventId): void
     {
+        if ($eventId === '') {
+            throw new RuntimeException('A gateway event id cannot be empty.');
+        }
+
         $payment = $this->latest();
         $this->eventsBeforeReplay = Iter\count($payment->releaseEvents());
         $payment->capture(
-            Money::of('42.00', 'GBP'),
+            $this->lastCaptured ?? throw new RuntimeException('Nothing was captured before the repeat.'),
             $this->ref('charge', 'ch-1'),
             $eventId,
             Instant::of(1_750_000_000),
@@ -264,7 +290,7 @@ final class PaymentsContext implements Context
         $this->eventsAfterReplay = Iter\count($payment->releaseEvents());
     }
 
-    #[When('the gateway declines the charge with code :code')]
+    #[When('the card is declined with code :code')]
     public function theGatewayDeclinesTheCharge(string $code): void
     {
         if ($code === '') {
@@ -289,8 +315,8 @@ final class PaymentsContext implements Context
         $this->latest()->fail($error, 'evt-decline');
     }
 
-    #[When('a fresh attempt for :amount GBP captures via event :eventId')]
-    public function aFreshAttemptCaptures(string $amount, string $eventId): void
+    #[When('the customer tries again and the new attempt captures :amount GBP')]
+    public function aFreshAttemptCaptures(string $amount): void
     {
         $provider = $this->provider ?? throw new RuntimeException('The scenario has no provider.');
         $payment = Payment::initiate(
@@ -306,44 +332,49 @@ final class PaymentsContext implements Context
         $payment->capture(
             Money::of($amount, 'GBP'),
             $this->ref('charge', 'ch-2'),
-            $eventId,
+            $this->nextNotification(),
             Instant::of(1_750_000_100),
         );
         $this->attempts[] = $payment;
     }
 
-    #[When('the authorization is incremented by :amount GBP')]
+    #[When('the authorisation is raised by :amount GBP')]
     public function theAuthorizationIsIncremented(string $amount): void
     {
         $this->latest()->incrementAuthorization(Money::of($amount, 'GBP'), $this->ref('authorization', 'auth-1'));
     }
 
-    #[When('the residual authorization of :amount GBP is reversed')]
+    #[When('the remaining :amount GBP of the hold is released')]
     public function theResidualAuthorizationIsReversed(string $amount): void
     {
         $this->latest()->reverseAuthorization(Money::of($amount, 'GBP'), $this->ref('authorization', 'auth-1'));
     }
 
-    #[When('the authorization is voided')]
+    #[When('the authorisation is cancelled')]
     public function theAuthorizationIsVoided(): void
     {
         $this->latest()->void($this->ref('authorization', 'auth-1'));
     }
 
-    #[When('the authorization window lapses')]
+    #[When('the authorisation runs out unused')]
     public function theAuthorizationWindowLapses(): void
     {
         $this->latest()->expireAuthorization(Instant::of(1_750_600_000));
     }
 
-    #[When('the scheme confirms the collection via event :eventId')]
-    public function theSchemeConfirmsTheCollection(string $eventId): void
+    #[When('the bank confirms the money was collected')]
+    public function theSchemeConfirmsTheCollection(): void
     {
         $payment = $this->latest();
-        $payment->confirm($payment->amount(), $this->ref('collection', 'col-1'), $eventId, Instant::of(1_750_000_000));
+        $payment->confirm(
+            $payment->amount(),
+            $this->ref('collection', 'col-1'),
+            $this->nextNotification(),
+            Instant::of(1_750_000_000),
+        );
     }
 
-    #[When('the scheme reports failure with code :code')]
+    #[When('the collection fails with code :code')]
     public function theSchemeReportsFailure(string $code): void
     {
         if ($code === '') {
@@ -357,44 +388,42 @@ final class PaymentsContext implements Context
         );
     }
 
-    #[When('an indemnity claim of :amount GBP arrives via event :eventId')]
-    #[When('a chargeback of :amount GBP arrives via event :eventId')]
-    public function anIndemnityClaimArrives(string $amount, string $eventId): void
+    #[When("the payer's bank claims back :amount GBP")]
+    #[When("the cardholder's bank raises a chargeback of :amount GBP")]
+    public function anIndemnityClaimArrives(string $amount): void
     {
         $this->latest()->dispute(
             Money::of($amount, 'GBP'),
             $this->ref('chargeback', 'cb-1'),
-            $eventId,
+            $this->nextNotification(),
             Instant::of(1_750_800_000),
         );
     }
 
-    #[When('the scheme decides the dispute was :outcome via event :eventId')]
-    public function theSchemeDecidesTheDispute(string $outcome, string $eventId): void
+    #[When('the merchant wins the dispute')]
+    public function theMerchantWinsTheDispute(): void
     {
-        if ($eventId === '') {
-            throw new RuntimeException('A gateway event id cannot be empty.');
-        }
-
-        $this->latest()->resolveDispute(DisputeOutcome::from($outcome), $eventId);
+        $this->latest()->resolveDispute(DisputeOutcome::Won, $this->nextNotification());
     }
 
-    #[When('the scheme charges a dispute fee of :amount GBP via event :eventId')]
-    public function theSchemeChargesADisputeFee(string $amount, string $eventId): void
+    #[When('the merchant loses the dispute')]
+    public function theMerchantLosesTheDispute(): void
     {
-        if ($eventId === '') {
-            throw new RuntimeException('A gateway event id cannot be empty.');
-        }
+        $this->latest()->resolveDispute(DisputeOutcome::Lost, $this->nextNotification());
+    }
 
+    #[When('a dispute fee of :amount GBP is charged')]
+    public function theSchemeChargesADisputeFee(string $amount): void
+    {
         $this->latest()->chargeDisputeFee(
             Money::of($amount, 'GBP'),
             $this->ref('dispute_fee', 'fee-1'),
-            $eventId,
+            $this->nextNotification(),
             Instant::of(1_750_900_000),
         );
     }
 
-    #[When('mandate reference :reference from :provider is attached')]
+    #[When('the :provider mandate :reference is attached to the payment')]
     public function aMandateReferenceIsAttached(string $reference, string $provider): void
     {
         $this->latest()->attachMandateReference(new MandateReference(
@@ -408,11 +437,16 @@ final class PaymentsContext implements Context
         $this->latest()->revokeMandate();
     }
 
-    #[Then('the payment state is :state')]
-    #[Then("the latest attempt's state is :state")]
+    /**
+     * The state is written in words ("requires action"); the stored value joins
+     * them with underscores.
+     */
+    #[Then('the payment is :state')]
+    #[Then('the latest attempt is :state')]
     public function thePaymentStateIs(string $state): void
     {
         $actual = $this->latest()->state()->value;
+        $state = Str\replace($state, ' ', '_');
 
         if ($actual !== $state) {
             throw new RuntimeException("Expected payment state {$state}, got {$actual}.");
@@ -457,7 +491,7 @@ final class PaymentsContext implements Context
         $this->theCapturedTotalIs($amount);
     }
 
-    #[Then('no additional payment events were recorded by the replay')]
+    #[Then('nothing more was recorded the second time')]
     public function noAdditionalEventsFromReplay(): void
     {
         if ($this->eventsAfterReplay !== 0) {
@@ -469,7 +503,7 @@ final class PaymentsContext implements Context
         }
     }
 
-    #[Then('the recorded failure carries the code :code')]
+    #[Then('the failure is recorded with the code :code')]
     public function theRecordedFailureCarriesTheCode(string $code): void
     {
         $failure = $this->latest()->failure()->expect('A failed payment carries its gateway error.');
@@ -479,7 +513,7 @@ final class PaymentsContext implements Context
         }
     }
 
-    #[Then('there are :count distinct payment attempts')]
+    #[Then('there have been :count separate payment attempts')]
     public function thereAreDistinctAttempts(string $count): void
     {
         $ids = [];
@@ -493,10 +527,11 @@ final class PaymentsContext implements Context
         }
     }
 
-    #[Then('the captured event yields a :type transaction of :amount GBP provenanced to the payment')]
-    #[Then('the confirmed event yields a :type transaction of :amount GBP provenanced to the payment')]
-    #[Then('the dispute yields a :type transaction of :amount GBP provenanced to the payment')]
-    #[Then('the dispute fee yields a :type transaction of :amount GBP provenanced to the payment')]
+    /**
+     * The transaction type is written in words ("dispute fee"); its stored name
+     * joins them with underscores.
+     */
+    #[Then('this produces a :type of :amount GBP, traced back to the payment')]
     public function anEventYieldsATransaction(string $type, string $amount): void
     {
         $payment = $this->latest();
@@ -532,7 +567,7 @@ final class PaymentsContext implements Context
         }
 
         $transaction = $source ?? throw new RuntimeException('No transaction-producing event was recorded.');
-        $expectedType = TransactionTypeNames::default()->named($type);
+        $expectedType = TransactionTypeNames::default()->named(Str\replace($type, ' ', '_'));
 
         if ($transaction->type->wireName() !== $expectedType->wireName()) {
             throw new RuntimeException("Expected a {$type} transaction, got {$transaction->type->wireName()}.");
@@ -543,13 +578,13 @@ final class PaymentsContext implements Context
         }
 
         if ($transaction->provenance->reference !== $paymentId->value) {
-            throw new RuntimeException('The transaction must be provenanced to the payment.');
+            throw new RuntimeException('The transaction must be traced back to the payment.');
         }
 
         $this->transaction = $transaction;
     }
 
-    #[Then('no transaction can be produced from this attempt')]
+    #[Then('no money was taken, so nothing is recorded')]
     public function noTransactionCanBeProduced(): void
     {
         foreach ($this->latest()->releaseEvents() as $event) {
@@ -559,8 +594,9 @@ final class PaymentsContext implements Context
         }
     }
 
-    #[Then('recording it in the ledger debits :debit and credits :credit with :amount GBP')]
-    public function recordingItInTheLedger(string $debit, string $credit, string $amount): void
+    #[Then('posting the charge debits :amount GBP to :debit and credits it to :credit')]
+    #[Then('posting the dispute fee debits :amount GBP to :debit and credits it to :credit')]
+    public function recordingItInTheLedger(string $amount, string $debit, string $credit): void
     {
         $transaction = $this->transaction ?? throw new RuntimeException('The scenario produced no transaction.');
         $messages = new InMemoryMessageRepository();
@@ -609,7 +645,7 @@ final class PaymentsContext implements Context
         }
     }
 
-    #[Then('the gateway was told the charge is :initiator initiated and chained to :reference')]
+    #[Then('the gateway was told the charge was started by the :initiator and follows :reference')]
     public function theGatewayWasToldTheChargeIs(string $initiator, string $reference): void
     {
         $gateway = $this->recurringGateway ?? throw new RuntimeException('No recurring charge was sent.');
@@ -634,7 +670,7 @@ final class PaymentsContext implements Context
         }
     }
 
-    #[Then('opening it is refused because a recurring attempt needs a stored credential')]
+    #[Then('starting it is refused because a renewal needs saved card details')]
     public function openingIsRefused(): void
     {
         $refusal = $this->refusedOpening ?? throw new RuntimeException('Opening the attempt was not refused.');
@@ -644,7 +680,7 @@ final class PaymentsContext implements Context
         }
     }
 
-    #[Then('the payment holds network transaction :reference')]
+    #[Then('the payment keeps network reference :reference')]
     public function thePaymentHoldsNetworkTransaction(string $reference): void
     {
         $held = $this->latest()->networkTransaction()->expect('The payment should hold a network transaction.');
@@ -654,7 +690,7 @@ final class PaymentsContext implements Context
         }
     }
 
-    #[Then('the payment holds mandate reference :reference')]
+    #[Then('the payment is linked to mandate :reference')]
     public function thePaymentHoldsMandateReference(string $reference): void
     {
         $mandate = $this->latest()->mandate()->expect('The payment should hold a mandate.');
@@ -664,7 +700,7 @@ final class PaymentsContext implements Context
         }
     }
 
-    #[Then('the payment holds no mandate reference')]
+    #[Then('the payment is linked to no mandate')]
     public function thePaymentHoldsNoMandateReference(): void
     {
         if ($this->latest()->mandate()->isSome()) {
@@ -688,8 +724,20 @@ final class PaymentsContext implements Context
         return new ExternalRef($provider, $type, $id);
     }
 
+    /**
+     * @return non-empty-string
+     */
+    private function nextNotification(): string
+    {
+        $this->notifications++;
+
+        return 'evt-' . $this->notifications;
+    }
+
     private function reset(): void
     {
+        $this->notifications = 0;
+        $this->lastCaptured = null;
         $this->attempts = [];
         $this->transaction = null;
         $this->eventsBeforeReplay = 0;

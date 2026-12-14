@@ -1,238 +1,237 @@
-Feature: Marketplace splits, business invoicing, foreign currency and webhook resilience
-  A platform sells goods for several sellers in one checkout. It collects as
-  each seller's agent: the seller's share is owed onward, the platform keeps a
-  commission, and tax is charged on that commission only, never on the
-  seller's goods. Sellers are paid out later.
+Feature: Marketplaces, business invoices, foreign currency and late webhooks
+  A marketplace sells goods for several sellers in one checkout. It sells as
+  each seller's agent: the money for the goods belongs to the seller and is
+  paid on to them later, and the platform keeps only its commission. VAT is
+  charged on that commission, never on the seller's goods.
 
-  The same core also invoices business customers on thirty-day terms: part
-  payments, overpayments, one payment covering several invoices, bad debts and
-  late-payment interest. Some customers are billed in EUR while the provider
-  pays out in GBP. Providers redeliver webhooks, send them out of order, and
-  sometimes fail mid-call.
+  The same core also invoices business customers who have thirty days to pay.
+  They pay part of an invoice, pay too much, pay several invoices at once,
+  pay late and are charged interest, or never pay at all. Some customers are
+  charged in euros while the provider pays the merchant in pounds. Payment
+  providers tell us what happened through webhooks (messages they send to our
+  system), and those can arrive twice, in the wrong order, or after a call to
+  the provider timed out.
 
-  Scenarios tagged @gap describe what the core should do and does not do yet.
+  Scenarios tagged @gap describe behaviour the core doesn't have yet. They are
+  left out of the normal run, `composer test:gaps` runs them, and each one
+  fails until the behaviour is built.
 
   # --- Marketplace -------------------------------------------------------
 
-  Scenario: Each seller's order books its share onward, with tax on the commission only
-    One checkout is modelled as one order per seller, each with its own
-    placement. The seller's goods carry no tax here; the tax is the platform's
-    own, on its commission.
+  Scenario: Each seller's share is owed to that seller, and VAT is due only on the commission
+    Each seller's part of the checkout is its own order.
 
-    Given a marketplace on the agency chart
-    And marketplace order "order-a" owes seller "seller_a" "54.00" GBP, with "5.00" GBP commission and "1.00" GBP VAT on the commission
-    And marketplace order "order-b" owes seller "seller_b" "35.20" GBP, with "4.00" GBP commission and "0.80" GBP VAT on the commission
-    Then the marketplace books show "principal_creditor:seller_a" at "-54.00" GBP
-    And the marketplace books show "principal_creditor:seller_b" at "-35.20" GBP
-    And the marketplace books show "commission_income:seller_a" at "-5.00" GBP
-    And the marketplace books show "commission_income:seller_b" at "-4.00" GBP
-    And the marketplace books show "tax_liability:VAT" at "-1.80" GBP
-    And the marketplace books show "accounts_receivable" at "100.00" GBP
+    Given a marketplace that sells as each seller's agent
+    And order "order-a" from seller "seller_a" comes to "60.00" GBP, which is "54.00" GBP for the seller, "5.00" GBP commission and "1.00" GBP VAT on the commission
+    And order "order-b" from seller "seller_b" comes to "40.00" GBP, which is "37.60" GBP for the seller, "2.00" GBP commission and "0.40" GBP VAT on the commission
+    Then the platform owes seller "seller_a" "54.00" GBP
+    And the platform owes seller "seller_b" "37.60" GBP
+    And the platform has earned "5.00" GBP commission from seller "seller_a"
+    And the platform has earned "2.00" GBP commission from seller "seller_b"
+    And the platform owes "1.40" GBP of VAT
+    And the platform is owed "100.00" GBP by the buyer
 
-  Scenario: Refunding one seller's order leaves the other seller's share untouched
-    Given a marketplace on the agency chart
-    And marketplace order "order-a" owes seller "seller_a" "54.00" GBP, with "5.00" GBP commission and "1.00" GBP VAT on the commission
-    And marketplace order "order-b" owes seller "seller_b" "35.20" GBP, with "4.00" GBP commission and "0.80" GBP VAT on the commission
-    When the buyer is refunded "40.00" GBP of marketplace order "order-b", "0.80" GBP of it VAT
-    Then the marketplace books show "principal_creditor:seller_b" at "0.00" GBP
-    And the marketplace books show "commission_income:seller_b" at "0.00" GBP
-    And the marketplace books show "principal_creditor:seller_a" at "-54.00" GBP
-    And the marketplace books show "tax_liability:VAT" at "-1.00" GBP
+  Scenario: Refunding one seller's order leaves the other seller's share alone
+    Given a marketplace that sells as each seller's agent
+    And order "order-a" from seller "seller_a" comes to "60.00" GBP, which is "54.00" GBP for the seller, "5.00" GBP commission and "1.00" GBP VAT on the commission
+    And order "order-b" from seller "seller_b" comes to "40.00" GBP, which is "37.60" GBP for the seller, "2.00" GBP commission and "0.40" GBP VAT on the commission
+    When the buyer is refunded "40.00" GBP of order "order-b", including "0.40" GBP of VAT
+    Then the platform owes seller "seller_b" "0.00" GBP
+    And the platform has earned "0.00" GBP commission from seller "seller_b"
+    And the platform owes seller "seller_a" "54.00" GBP
+    And the platform owes "1.00" GBP of VAT
 
-  Scenario: A seller paid out later clears what the platform owed it
-    Given a marketplace on the agency chart
-    And marketplace order "order-a" owes seller "seller_a" "54.00" GBP, with "5.00" GBP commission and "1.00" GBP VAT on the commission
+  Scenario: Paying a seller clears what the platform owed it
+    Given a marketplace that sells as each seller's agent
+    And order "order-a" from seller "seller_a" comes to "60.00" GBP, which is "54.00" GBP for the seller, "5.00" GBP commission and "1.00" GBP VAT on the commission
     When the platform pays seller "seller_a" "54.00" GBP on "2027-02-01"
-    Then the marketplace books show "principal_creditor:seller_a" at "0.00" GBP
-    And the marketplace books show "held_money_bank:default" at "-54.00" GBP
+    Then the platform owes seller "seller_a" "0.00" GBP
+    And "54.00" GBP has been paid out of the account holding sellers' money
 
-  Scenario: Replaying a seller's placement reproduces the same refund split
-    The placement is rebuilt from its stored events alone, and the same
-    refund handled again is recognised as a redelivery with the split it was
-    first given. Nothing more reaches the books.
+  Scenario: A refund that arrives twice is only counted once
+    The provider sends the same refund again. By then the record of the
+    seller's share has been rebuilt from its stored history alone. The refund
+    is recognised as a repeat and gets the same split as the first time, so
+    nothing more reaches the books.
 
-    Given a marketplace on the agency chart
-    And marketplace order "order-a" owes seller "seller_a" "54.00" GBP, with "5.00" GBP commission and "1.00" GBP VAT on the commission
-    And the buyer is refunded "30.00" GBP of marketplace order "order-a", "0.50" GBP of it VAT
-    When the placement for marketplace order "order-a" is rebuilt from its stored events and the same refund is handled again
-    Then the rebuilt placement reports a redelivery with the split it first recorded
-    And the marketplace books show "principal_creditor:seller_a" at "-27.00" GBP
+    Given a marketplace that sells as each seller's agent
+    And order "order-a" from seller "seller_a" comes to "60.00" GBP, which is "54.00" GBP for the seller, "5.00" GBP commission and "1.00" GBP VAT on the commission
+    And the buyer is refunded "30.00" GBP of order "order-a", including "0.50" GBP of VAT
+    When the refund for order "order-a" arrives again, after the seller's share is rebuilt from its stored history
+    Then it is recognised as a repeat and given the same split as the first time
+    And the platform owes seller "seller_a" "27.00" GBP
 
   @gap
-  Scenario: Sellers sharing one order book their shares on separate placements
-    One checkout total is one obligation, so the buyer's order holds every
-    seller's lines. Each seller's share needs its own placement, so a refund
-    of one seller's line gives back only that seller's share. The core has no
-    placement per seller yet: a placement is keyed by its order alone, so the
-    second seller's share has nowhere to go. A proposed placement id per order
-    and principal, with its own stored prefix, leaves the existing
+  Scenario: Two sellers in the same order each have their share kept separately
+    If one order holds lines from several sellers, each seller's share must
+    be kept on its own, so that refunding one seller's line gives back only
+    that seller's share. Today the core keeps one record of shares per order,
+    so the second seller's share has nowhere to go. The proposal is a record
+    per order and seller, with a new id prefix, leaving the existing
     `agency_placement:` ids as they are.
 
-    Given a marketplace on the agency chart
-    And marketplace order "order-1" owes seller "seller_a" "54.00" GBP, with "5.00" GBP commission and "1.00" GBP VAT on the commission
-    When marketplace order "order-1" owes seller "seller_b" "35.20" GBP, with "4.00" GBP commission and "0.80" GBP VAT on the commission
-    Then each seller in marketplace order "order-1" has its share booked on its own placement
-    And the marketplace books show "principal_creditor:seller_b" at "-35.20" GBP
+    Given a marketplace that sells as each seller's agent
+    And order "order-1" from seller "seller_a" comes to "60.00" GBP, which is "54.00" GBP for the seller, "5.00" GBP commission and "1.00" GBP VAT on the commission
+    When order "order-1" from seller "seller_b" comes to "40.00" GBP, which is "37.60" GBP for the seller, "2.00" GBP commission and "0.40" GBP VAT on the commission
+    Then each seller's share of order "order-1" is kept separately
+    And the platform owes seller "seller_b" "37.60" GBP
 
   @gap
-  Scenario: A chargeback after the seller was paid is put on the seller when the consumer says so
-    The scheme takes the buyer's money back after the platform has already
-    paid the seller. Who bears that loss is the consumer's policy, set by its
-    seller terms; here the consumer puts the seller's share on the seller,
-    leaving the seller owing it to the platform until it is recovered. The
-    core has no way to accept that allocation yet: a chargeback reverses no
-    supply, so it cannot reverse the placement, and it posts to the
-    platform's own chargebacks instead. A proposed recovery from the
-    principal moves the amount the consumer names onto the principal's
-    account.
+  Scenario: A chargeback after the seller was paid can be passed on to the seller
+    A chargeback is when the card scheme takes the buyer's money back. Here
+    it happens after the platform has already paid the seller. Who bears the
+    loss is up to the platform's terms with its sellers. In this case the
+    terms put the seller's share on the seller, who then owes it to the
+    platform until it is recovered. Today the core can't do this: it books
+    the whole chargeback as the platform's own loss. The proposal is a way to
+    recover a named amount from the seller.
 
-    Given a marketplace on the agency chart
-    And marketplace order "order-a" owes seller "seller_a" "54.00" GBP, with "5.00" GBP commission and "1.00" GBP VAT on the commission
+    Given a marketplace that sells as each seller's agent
+    And order "order-a" from seller "seller_a" comes to "60.00" GBP, which is "54.00" GBP for the seller, "5.00" GBP commission and "1.00" GBP VAT on the commission
     And the platform pays seller "seller_a" "54.00" GBP on "2027-02-01"
-    When the buyer's card payment for marketplace order "order-a" is charged back for "60.00" GBP, the consumer putting "54.00" GBP of it on the seller
-    Then the marketplace books show "principal_creditor:seller_a" at "54.00" GBP
+    When the buyer's card payment for order "order-a" is charged back for "60.00" GBP, and the platform's seller terms put "54.00" GBP of it on the seller
+    Then seller "seller_a" owes the platform "54.00" GBP
 
-  # --- Business invoicing on thirty-day terms --------------------------------
+  # --- Business invoices with thirty days to pay ---------------------------
 
-  Scenario: A part payment leaves the rest outstanding and an overpayment is reported exactly
-    Given business invoice "inv-1" for "100.00" GBP is open
-    When payment "pay-1" of "40.00" GBP is captured and pays "40.00" GBP towards business invoice "inv-1"
-    Then business invoice "inv-1" has "60.00" GBP outstanding
-    When payment "pay-2" of "70.00" GBP is captured and pays "70.00" GBP towards business invoice "inv-1"
-    Then business invoice "inv-1" has "0.00" GBP outstanding
-    And business invoice "inv-1" reports "10.00" GBP overpaid
+  Scenario: A part payment leaves the rest to pay, and paying too much is reported
+    Given invoice "inv-1" is for "100.00" GBP
+    When payment "pay-1" takes "40.00" GBP from the customer and puts "40.00" GBP towards invoice "inv-1"
+    Then "60.00" GBP of invoice "inv-1" is still unpaid
+    When payment "pay-2" takes "70.00" GBP from the customer and puts "70.00" GBP towards invoice "inv-1"
+    Then invoice "inv-1" is paid in full
+    And "10.00" GBP was overpaid on invoice "inv-1"
 
-  Scenario: One payment settles several invoices
-    Given business invoice "inv-1" for "30.00" GBP is open
-    And business invoice "inv-2" for "20.00" GBP is open
-    When payment "pay-1" of "50.00" GBP is captured and pays "30.00" GBP towards business invoice "inv-1"
-    And payment "pay-1" pays "20.00" GBP towards business invoice "inv-2"
-    Then business invoice "inv-1" has "0.00" GBP outstanding
-    And business invoice "inv-2" has "0.00" GBP outstanding
+  Scenario: One payment pays several invoices
+    Given invoice "inv-1" is for "30.00" GBP
+    And invoice "inv-2" is for "20.00" GBP
+    When payment "pay-1" takes "50.00" GBP from the customer and puts "30.00" GBP towards invoice "inv-1"
+    And payment "pay-1" puts "20.00" GBP towards invoice "inv-2"
+    Then invoice "inv-1" is paid in full
+    And invoice "inv-2" is paid in full
 
-  Scenario: Late-payment interest is invoiced to its own income account
-    Given a business ledger on the merchant chart
-    When late-payment interest of "12.50" GBP is invoiced on business invoice "inv-1"
-    Then the marketplace books show "revenue:late_payment_interest" at "-12.50" GBP
-    And the marketplace books show "accounts_receivable" at "12.50" GBP
+  Scenario: Interest for paying late is booked to its own income account
+    Given a merchant's ledger
+    When the customer is invoiced "10.00" GBP of interest for paying invoice "inv-1" late
+    Then "10.00" GBP is booked as income to "revenue:late_payment_interest"
+    And the merchant is owed "10.00" GBP for it
 
-  Scenario: One payment cannot fund several invoices beyond what was captured
-    Each invoice's allocation sees only its own obligation, so the consumer
-    passes the payment's capacity: what it captured, and what it has already
-    offered to other invoices. An allocation that would take the payment past
-    its capture is refused, because the caller can still act on the refusal:
-    nothing is allocated, and the second invoice stays fully open.
+  Scenario: One payment can't be put towards invoices for more than it took
+    Each invoice only knows about itself, so the merchant tells it how much
+    the payment took and how much of that has already gone to other invoices.
+    Putting more than is left towards an invoice is refused. Nothing is put
+    towards it, so the second invoice is still unpaid and the merchant can
+    decide what to do.
 
-    Given business invoice "inv-1" for "30.00" GBP is open
-    And business invoice "inv-2" for "30.00" GBP is open
-    When payment "pay-1" of "50.00" GBP is captured and pays "30.00" GBP towards business invoice "inv-1"
-    And payment "pay-1" tries to pay "30.00" GBP towards business invoice "inv-2"
-    Then the allocation of payment "pay-1" to business invoice "inv-2" is refused
-    And business invoice "inv-2" has "30.00" GBP outstanding
-
-  @gap
-  Scenario: A write-off carries the tax relief the consumer supplies
-    Whether writing off a debt relieves its tax, and when, is a
-    jurisdictional decision the consumer makes. Here the consumer supplies
-    the relief: the invoice's 20.00 GBP of tax. The core has no way to accept
-    it yet: a write-off reverses no supply, so it cannot carry a tax
-    breakdown, and the tax stays owed. A proposed `write_off_tax_relief`
-    transaction type carries the relief the consumer supplies, within the
-    tax the invoice booked.
-
-    Given a business ledger on the merchant chart
-    And business invoice "inv-1" for "100.00" GBP plus "20.00" GBP VAT is booked for customer "cust-a"
-    When business invoice "inv-1" is written off as a bad debt of "120.00" GBP, the consumer relieving "20.00" GBP of VAT
-    Then the marketplace books show "tax_liability:VAT" at "0.00" GBP
-    And the marketplace books show "bad_debt" at "100.00" GBP
-
-  # --- Billed in EUR, paid out in GBP --------------------------------------
-
-  Scenario: A refund goes back in the currency the customer paid
-    Given a business ledger on the merchant chart
-    And a "100.00" EUR card charge "ch_eur_1" is booked at "0.85" GBP per EUR
-    When the buyer is refunded "30.00" EUR on card charge "ch_eur_1" through the provider
-    Then the marketplace books show "refunds" at "30.00" EUR
-    And the marketplace books show "gateway_clearing:stripe" at "70.00" EUR
+    Given invoice "inv-1" is for "30.00" GBP
+    And invoice "inv-2" is for "30.00" GBP
+    When payment "pay-1" takes "50.00" GBP from the customer and puts "30.00" GBP towards invoice "inv-1"
+    And payment "pay-1" tries to put "30.00" GBP towards invoice "inv-2"
+    Then putting payment "pay-1" towards invoice "inv-2" is refused
+    And "30.00" GBP of invoice "inv-2" is still unpaid
 
   @gap
-  Scenario: A EUR charge paid out in GBP reconciles at the conversion rate
-    The provider converts the charge and pays it out in GBP. The core has no
-    conversion in settlement yet: it compares the GBP line with the EUR
-    charge and can only call it a mismatch, so every converted charge is a
-    discrepancy. A proposed settlement line carries the provider's rate, and
-    the match compares amounts in one currency.
+  Scenario: Writing off a bad debt can take back the VAT on it
+    A bad debt is an invoice the merchant gives up on collecting. Whether the
+    merchant gets back the VAT it owed on that invoice, and when, depends on
+    the tax rules where it trades, so the merchant decides and says how much.
+    Today the core can't record that: a write-off carries no tax, so the VAT
+    stays owed. The proposal is a `write_off_tax_relief` transaction type for
+    the VAT the merchant claims back, up to the VAT the invoice charged.
 
-    Given a business ledger on the merchant chart
-    And a "100.00" EUR card charge "ch_eur_1" is booked at "0.85" GBP per EUR
+    Given a merchant's ledger
+    And the merchant invoices customer "cust-a" "120.00" GBP on invoice "inv-1", including "20.00" GBP of VAT
+    When the merchant writes off invoice "inv-1" as a bad debt of "120.00" GBP, and claims back "20.00" GBP of VAT
+    Then the merchant no longer owes any VAT
+    And the merchant has lost "100.00" GBP to bad debt
+
+  # --- Charged in euros, paid out in pounds --------------------------------
+
+  Scenario: A refund goes back in the currency the customer paid in
+    Given a merchant's ledger
+    And card charge "ch_eur_1" takes "100.00" EUR from the customer, at "0.85" GBP to the euro
+    When the customer is refunded "30.00" EUR of card charge "ch_eur_1"
+    Then the merchant's refunds come to "30.00" EUR
+    And the provider holds "70.00" EUR for the merchant
+
+  @gap
+  Scenario: A euro charge paid out in pounds matches at the provider's rate
+    The provider converts the charge and pays it out in pounds. Today the
+    core compares the pounds paid out with the euros charged, sees different
+    amounts, and flags every converted charge as a mismatch. The proposal is
+    for each payout line to carry the provider's rate, so both amounts are
+    compared in one currency.
+
+    Given a merchant's ledger
+    And card charge "ch_eur_1" takes "100.00" EUR from the customer, at "0.85" GBP to the euro
     When the provider pays card charge "ch_eur_1" out as "86.00" GBP
-    Then settlement line "ch_eur_1" is matched with no discrepancy
+    Then the payout matches card charge "ch_eur_1" with nothing to look into
 
   @gap
-  Scenario Outline: The GBP paid out for a EUR charge clears it, with the difference as an FX <result>
-    The ledger keeps each currency apart and has no conversion yet, so the EUR
-    charge stays in the gateway's clearing account forever and the GBP payout
-    leaves the GBP clearing account short. A proposed `fx_conversion`
-    transaction type clears both, with the difference to a proposed
-    `fx_gain_loss` account.
+  Scenario Outline: The pounds paid out for a euro charge clear it, and the difference is an exchange <result>
+    At 0.85 GBP to the euro, the 100.00 EUR charge is worth 85.00 GBP.
+    Today the ledger keeps each currency apart and can't convert between
+    them. The euros sit with the provider in the books forever, and the
+    pounds paid out leave the pounds account short. The proposal is an
+    `fx_conversion` transaction type that clears both, with the difference
+    booked to a new `fx_gain_loss` account.
 
-    Given a business ledger on the merchant chart
-    And a "100.00" EUR card charge "ch_eur_1" is booked at "0.85" GBP per EUR
+    Given a merchant's ledger
+    And card charge "ch_eur_1" takes "100.00" EUR from the customer, at "0.85" GBP to the euro
     When the provider pays card charge "ch_eur_1" out as "<paid>" GBP
-    Then the marketplace books show "fx_gain_loss" at "<fx>" GBP
-    And the marketplace books show "gateway_clearing:stripe" at "0.00" EUR
-    And the marketplace books show "gateway_clearing:stripe" at "0.00" GBP
+    Then the difference of "1.00" GBP is booked to "fx_gain_loss" as a <result>
+    And the provider holds "0.00" EUR for the merchant
+    And the provider holds "0.00" GBP for the merchant
 
     Examples:
-      | paid  | fx    | result |
-      | 86.00 | -1.00 | gain   |
-      | 84.00 | 1.00  | loss   |
+      | paid  | result |
+      | 86.00 | gain   |
+      | 84.00 | loss   |
 
-  # --- Webhooks: redelivery, ordering and outages -----------------------------
+  # --- Refund webhooks that arrive twice, late or out of order -------------
 
-  Scenario: A refund confirmed after its acknowledgement succeeds
-    Given a "50.00" GBP refund "ref-1" is requested against card charge "ch_1"
-    And the provider acknowledges refund "ref-1"
-    When the provider's refund-succeeded webhook for "ref-1" arrives
+  Scenario: A refund the provider confirms after accepting it succeeds
+    Given the merchant asks the provider to refund "50.00" GBP of card charge "ch_1" as refund "ref-1"
+    And the provider accepts refund "ref-1"
+    When the provider's webhook saying refund "ref-1" succeeded arrives
     Then refund "ref-1" has succeeded
 
-  Scenario: A refund confirmed by webhook before its acknowledgement was recorded still succeeds
-    The provider took the refund but timed out before answering, so no
-    acknowledgement was recorded. Its webhook then reports the refund as
-    succeeded, naming the provider's refund reference. The refund records the
-    submission and the success together under that reference, so money that
-    has left is recorded.
+  Scenario: A refund still succeeds when the provider confirms it before we recorded that it was accepted
+    The provider took the refund but timed out before replying, so we never
+    recorded that it was accepted. Its webhook then says the refund succeeded
+    and gives the provider's reference for it. The refund records both at
+    once under that reference, because the money has gone.
 
-    Given a "50.00" GBP refund "ref-1" is requested against card charge "ch_1"
-    And the provider times out before acknowledging refund "ref-1"
-    When the provider's refund-succeeded webhook for "ref-1" arrives
+    Given the merchant asks the provider to refund "50.00" GBP of card charge "ch_1" as refund "ref-1"
+    And the provider times out before accepting refund "ref-1"
+    When the provider's webhook saying refund "ref-1" succeeded arrives
     Then refund "ref-1" has succeeded
 
-  Scenario: A late acknowledgement after the provider confirmed a refund changes nothing
-    The acknowledgement can arrive after the webhook it should have preceded.
-    It names the reference the refund already recorded, so it repeats a fact
-    and changes nothing.
+  Scenario: A late reply accepting a refund that has already succeeded changes nothing
+    The provider's reply can arrive after the webhook it should have come
+    before. It gives the same reference the refund already has, so it tells
+    us nothing new.
 
-    Given a "50.00" GBP refund "ref-1" is requested against card charge "ch_1"
-    And the provider times out before acknowledging refund "ref-1"
-    And the provider's refund-succeeded webhook for "ref-1" arrives
-    When the provider's late acknowledgement of refund "ref-1" arrives
+    Given the merchant asks the provider to refund "50.00" GBP of card charge "ch_1" as refund "ref-1"
+    And the provider times out before accepting refund "ref-1"
+    And the provider's webhook saying refund "ref-1" succeeded arrives
+    When the provider's late reply accepting refund "ref-1" arrives
     Then refund "ref-1" has succeeded
 
-  Scenario: A refund the provider fails after reporting success is recorded as reversed
-    A provider can report a refund as succeeded and later as failed, when the
-    card it went to has been closed. The money is back with the merchant and
-    still owed to the customer. The refund is recorded as reversed rather than
-    failed, because it did move money: its refund stays in the books, and a
-    `refund_reversal` transaction takes it back out.
+  Scenario: A refund that fails after it succeeded is recorded as reversed
+    A provider can say a refund succeeded and later say it failed, for
+    example because the card it went to has been closed. The money is back
+    with the merchant and still owed to the customer. The refund is recorded
+    as reversed, not failed, because money did move. The refund stays in the
+    books and a reversal takes it back out.
 
-    Given a business ledger on the merchant chart
-    And a "50.00" GBP refund "ref-1" is requested against card charge "ch_1"
-    And the provider acknowledges refund "ref-1"
-    And the provider's refund-succeeded webhook for "ref-1" arrives
-    And the merchant posts succeeded refund "ref-1"
-    When the provider's refund-failed webhook for "ref-1" arrives
-    And the merchant posts the reversal of refund "ref-1"
+    Given a merchant's ledger
+    And the merchant asks the provider to refund "50.00" GBP of card charge "ch_1" as refund "ref-1"
+    And the provider accepts refund "ref-1"
+    And the provider's webhook saying refund "ref-1" succeeded arrives
+    And the merchant records refund "ref-1" in its books
+    When the provider's webhook saying refund "ref-1" failed arrives
+    And the merchant records the reversal of refund "ref-1" in its books
     Then refund "ref-1" has been reversed
-    And the marketplace books show "refunds" at "0.00" GBP
-    And the marketplace books show "gateway_clearing:stripe" at "0.00" GBP
+    And the merchant's refunds come to "0.00" GBP
+    And the provider holds "0.00" GBP for the merchant

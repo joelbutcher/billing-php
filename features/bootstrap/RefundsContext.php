@@ -26,6 +26,7 @@ use JoelButcher\Billing\Contracts\Refunds\ChargeRefundability;
 use JoelButcher\Billing\Contracts\Refunds\RefundedCharge;
 use JoelButcher\Billing\Contracts\Refunds\RefundId;
 use JoelButcher\Billing\Contracts\Refunds\RefundRejection;
+use JoelButcher\Billing\Contracts\Refunds\RefundRejectionReason;
 use JoelButcher\Billing\Contracts\Refunds\RefundRoute;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
@@ -66,16 +67,18 @@ final class RefundsContext implements Context
 
     private ?RefundRequested $requested = null;
 
-    #[Given('a captured charge of :amount GBP from payment :paymentId via :provider')]
-    public function aCapturedCharge(string $amount, string $paymentId, string $provider): void
+    #[Given('payment :paymentId captured :amount GBP through :provider')]
+    public function aCapturedCharge(string $paymentId, string $amount, string $provider): void
     {
         $this->initialiseCharge($amount, $paymentId, $provider, '0.00');
     }
 
-    #[Given('a captured charge of :amount GBP from payment :paymentId via :provider already refunded :refunded GBP')]
+    #[Given(
+        'payment :paymentId captured :amount GBP through :provider, of which :refunded GBP has already been refunded',
+    )]
     public function aCapturedChargeAlreadyRefunded(
-        string $amount,
         string $paymentId,
+        string $amount,
         string $provider,
         string $refunded,
     ): void {
@@ -95,7 +98,7 @@ final class RefundsContext implements Context
         $this->confirmThroughTheGateway();
     }
 
-    #[When('a refund of :amount GBP is requested onto the balance of customer :customer')]
+    #[When('a refund of :amount GBP is requested onto the stored balance of customer :customer')]
     public function aRefundIsRequestedOntoTheBalance(string $amount, string $customer): void
     {
         $this->requestRefund($amount, RefundRoute::toCustomerBalance(CustomerBalanceId::fromString($customer)));
@@ -161,7 +164,7 @@ final class RefundsContext implements Context
         );
     }
 
-    #[When('a refund of :amount GBP is requested and its submission and success are handled as commands')]
+    #[When('a refund of :amount GBP is requested and the provider later reports it was sent and succeeded')]
     public function aRefundsSubmissionAndSuccessAreHandledAsCommands(string $amount): void
     {
         $this->aRefundIsRequested($amount);
@@ -182,7 +185,7 @@ final class RefundsContext implements Context
     }
 
     #[When(
-        'a refund of :amount GBP is requested and its submission and failure with code :code are handled as commands',
+        'a refund of :amount GBP is requested and the provider later reports it was sent and then failed with code :code',
     )]
     public function aRefundsSubmissionAndFailureAreHandledAsCommands(string $amount, string $code): void
     {
@@ -223,7 +226,7 @@ final class RefundsContext implements Context
         return $refund;
     }
 
-    #[Then('the refund state is :state')]
+    #[Then('the refund has :state')]
     public function theRefundStateIs(string $state): void
     {
         $actual = $this->requireRefund()->state()->value;
@@ -233,12 +236,12 @@ final class RefundsContext implements Context
         }
     }
 
-    #[Then('the refund yields a :type transaction of :amount GBP linked to the originating charge')]
+    #[Then('the refund produces a :type of :amount GBP, traced back to the original charge')]
     public function theRefundYieldsATransaction(string $type, string $amount): void
     {
         $expected = match ($type) {
             'refund' => new RefundTransaction(),
-            'refund_to_balance' => new RefundToBalance(),
+            'refund to balance' => new RefundToBalance(),
             default => throw new RuntimeException("Unexpected transaction type {$type} in a refund scenario."),
         };
 
@@ -258,7 +261,7 @@ final class RefundsContext implements Context
         }
     }
 
-    #[Then('the refund records that it reverses line :line')]
+    #[Then('the refund is for line :line')]
     public function theRefundRecordsThatItReversesLine(string $line): void
     {
         $reverses = $this->requireRequest()->line->unwrapOr(null);
@@ -268,7 +271,7 @@ final class RefundsContext implements Context
         }
     }
 
-    #[Then('the refund records that it reverses no particular line')]
+    #[Then('the refund is for no particular line')]
     public function theRefundRecordsNoParticularLine(): void
     {
         if ($this->requireRequest()->line->isSome()) {
@@ -276,7 +279,7 @@ final class RefundsContext implements Context
         }
     }
 
-    #[Then('the refund yields no transaction')]
+    #[Then('no money is recorded as refunded')]
     public function theRefundYieldsNoTransaction(): void
     {
         if ($this->requireRefund()->producedTransaction()->isSome()) {
@@ -284,18 +287,18 @@ final class RefundsContext implements Context
         }
     }
 
-    #[Then('the refund request is rejected as :reason')]
-    public function theRefundRequestIsRejectedAs(string $reason): void
+    #[Then('the refund is refused because it is more than is left to refund')]
+    public function theRefundRequestIsRejectedAsExceedingTheRefundable(): void
     {
         $rejection = $this->rejection ?? throw new RuntimeException('The refund request was not rejected.');
 
-        if ($rejection->reason->value !== $reason) {
-            throw new RuntimeException("Expected rejection {$reason}, got {$rejection->reason->value}.");
+        if ($rejection->reason !== RefundRejectionReason::ExceedsRefundable) {
+            throw new RuntimeException("Expected rejection exceeds_refundable, got {$rejection->reason->value}.");
         }
     }
 
-    #[Then('recording the refund in the ledger debits :debit and credits :credit with :amount GBP')]
-    public function recordingItInTheLedgerForRefunds(string $debit, string $credit, string $amount): void
+    #[Then('posting the refund debits :amount GBP to :debit and credits it to :credit')]
+    public function recordingItInTheLedgerForRefunds(string $amount, string $debit, string $credit): void
     {
         $transaction = $this->producedTransaction();
         $messages = new InMemoryMessageRepository();
@@ -373,7 +376,7 @@ final class RefundsContext implements Context
             }
         }
 
-        throw new RuntimeException('Requesting a refund must record a billing.refund.requested fact.');
+        throw new RuntimeException('Requesting a refund must record that it was requested.');
     }
 
     private function requireRequest(): RefundRequested

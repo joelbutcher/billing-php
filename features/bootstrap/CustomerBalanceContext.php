@@ -70,7 +70,7 @@ final class CustomerBalanceContext implements Context
         );
     }
 
-    #[Given('a customer whose top-up of :amount GBP named no charge')]
+    #[Given('a customer whose top-up of :amount GBP didn\'t say which charge paid for it')]
     public function aCustomerWhoseTopUpNamedNoCharge(string $amount): void
     {
         $this->aCustomerWithNoBalance();
@@ -80,20 +80,21 @@ final class CustomerBalanceContext implements Context
         );
     }
 
-    #[Given(':amount GBP of that top-up was already refunded to the card')]
+    #[Given(':amount GBP of that top-up has already been refunded to the card')]
     public function ofThatTopUpWasAlreadyRefunded(string $amount): void
     {
         $this->alreadyRefunded = $amount;
     }
 
-    #[Given('a customer with a :amount GBP internal balance')]
+    /** Goodwill, not cash: credit the customer can spend but never withdraw. */
+    #[Given('a customer with :amount GBP of credit')]
     public function aCustomerWithInternalBalance(string $amount): void
     {
         $this->aCustomerWithNoBalance();
         $this->require()->credit(Money::of($amount, 'GBP'), CreditOrigin::of(CreditSource::Goodwill));
     }
 
-    #[Given('a customer with a gateway-held mirror of :amount GBP')]
+    #[Given('a customer whose payment provider holds :amount GBP of credit for them')]
     public function aCustomerWithGatewayMirror(string $amount): void
     {
         $this->aCustomerWithNoBalance();
@@ -116,7 +117,7 @@ final class CustomerBalanceContext implements Context
         $this->require()->credit(Money::of($amount, 'EUR'), $this->creditOrigin($source));
     }
 
-    #[When(':amount GBP is credited as the refund :refund')]
+    #[When(':amount GBP is credited for refund :refund')]
     public function gbpIsCreditedAsARefund(string $amount, string $refund): void
     {
         $this->require()->credit(
@@ -126,8 +127,8 @@ final class CustomerBalanceContext implements Context
     }
 
     /** The webhook handler for a top-up's billing.payment.captured, naming the payment and the gateway event. */
-    #[When(':amount GBP is credited for the top-up payment :payment captured by gateway event :capture')]
-    public function gbpIsCreditedForACapturedTopUp(string $amount, string $payment, string $capture): void
+    #[When('top-up payment :payment is captured for :amount GBP in provider event :capture')]
+    public function gbpIsCreditedForACapturedTopUp(string $payment, string $amount, string $capture): void
     {
         $this->require()->credit(
             Money::of($amount, 'GBP'),
@@ -139,7 +140,7 @@ final class CustomerBalanceContext implements Context
         );
     }
 
-    #[When(':amount GBP is credited as a refund naming nothing')]
+    #[When(':amount GBP is credited for a refund without saying which one')]
     public function gbpIsCreditedAsARefundNamingNothing(string $amount): void
     {
         // There is no aggregate call to make: the origin cannot be built, so the
@@ -151,7 +152,7 @@ final class CustomerBalanceContext implements Context
         }
     }
 
-    #[When(':amount GBP is applied to order :order')]
+    #[When(':amount GBP of credit is spent on order :order')]
     public function isAppliedToOrder(string $amount, string $order): void
     {
         $result = $this->require()->applyToOrder(OrderId::fromString($order), Money::of($amount, 'GBP'));
@@ -159,7 +160,7 @@ final class CustomerBalanceContext implements Context
     }
 
     /** An application named by the message that asked for it, so a redelivery is recognised. */
-    #[When(':amount GBP is applied to order :order as application :application')]
+    #[When(':amount GBP of credit is spent on order :order by request :application')]
     public function isAppliedToOrderAsApplication(string $amount, string $order, string $application): void
     {
         $result = $this->require()->applyToOrder(
@@ -174,49 +175,43 @@ final class CustomerBalanceContext implements Context
     }
 
     /** A charge your own billing system raised, settled from the balance by its reference. */
-    #[When(':amount GBP is debited for the charge :charge')]
+    #[When(':amount GBP is taken from the balance for charge :charge')]
     public function isDebitedForTheCharge(string $amount, string $charge): void
     {
         $result = $this->require()->debitFor($this->ref('charge', $charge), Money::of($amount, 'GBP'));
         $this->debitRejection = $result->isErr() ? $result->unwrapErr()->reason->value : null;
     }
 
-    #[When('the gateway reports it auto-applied :amount GBP to an invoice')]
+    #[When('the provider reports it used :amount GBP of that credit on an invoice')]
     public function theGatewayAutoApplied(string $amount): void
     {
         $this->require()->ingestGatewayApplication(Money::of($amount, 'GBP'), $this->ref('invoice', 'inv-1'), 'evt-1');
     }
 
-    #[When('reconciliation fetches a gateway balance of :amount GBP')]
+    #[When('a check finds the provider now holds :amount GBP')]
     public function reconciliationFetches(string $amount): void
     {
         $this->require()->reconcileMirror(Money::of($amount, 'GBP'));
     }
 
-    #[Then('the internal GBP balance is :amount GBP')]
-    public function theInternalGbpBalanceIs(string $amount): void
-    {
-        $this->assertMoney($amount, 'GBP', $this->require()->internalAvailableIn(Currency::of('GBP')), 'internal GBP');
-    }
-
-    #[Then('the internal EUR balance is :amount EUR')]
-    public function theInternalEurBalanceIs(string $amount): void
-    {
-        $this->assertMoney($amount, 'EUR', $this->require()->internalAvailableIn(Currency::of('EUR')), 'internal EUR');
-    }
-
-    #[Then('the mirrored GBP balance is :amount GBP')]
-    public function theMirroredGbpBalanceIs(string $amount): void
+    #[Then('the customer has :amount :currency of credit to spend')]
+    public function theCustomerHasCreditToSpend(string $amount, string $currency): void
     {
         $this->assertMoney(
             $amount,
-            'GBP',
-            $this->require()->gatewayMirrorIn(Currency::of('GBP')),
-            'gateway mirror GBP',
+            $currency,
+            $this->require()->internalAvailableIn(Currency::of($currency)),
+            'internal',
         );
     }
 
-    #[Then('that credit names the refund :refund')]
+    #[Then('the merchant\'s copy of the provider\'s balance shows :amount GBP')]
+    public function theMirroredGbpBalanceIs(string $amount): void
+    {
+        $this->assertMoney($amount, 'GBP', $this->require()->gatewayMirrorIn(Currency::of('GBP')), 'gateway mirror');
+    }
+
+    #[Then('the credit names refund :refund')]
     public function thatCreditNamesTheRefund(string $refund): void
     {
         foreach ($this->released() as $event) {
@@ -230,10 +225,10 @@ final class CustomerBalanceContext implements Context
             }
         }
 
-        throw new RuntimeException("Expected the emitted credit to name refund {$refund}.");
+        throw new RuntimeException("Expected the recorded credit to name refund {$refund}.");
     }
 
-    #[Then('raising the credit is refused as a programmer error')]
+    #[Then('the credit is refused as a programming mistake')]
     public function raisingTheCreditIsRefused(): void
     {
         if (!$this->refused) {
@@ -243,7 +238,7 @@ final class CustomerBalanceContext implements Context
         $this->refused = false;
     }
 
-    #[Then('applying is rejected as :reason')]
+    #[Then('spending the credit is refused as :reason')]
     public function applyingIsRejected(string $reason): void
     {
         if (!$this->rejected) {
@@ -253,7 +248,7 @@ final class CustomerBalanceContext implements Context
         $this->rejected = false;
     }
 
-    #[Then('debiting the charge is rejected as :reason')]
+    #[Then('taking the charge from the balance is refused as :reason')]
     public function debitingTheChargeIsRejected(string $reason): void
     {
         if ($this->debitRejection !== $reason) {
@@ -261,7 +256,7 @@ final class CustomerBalanceContext implements Context
         }
     }
 
-    #[Then('the charge :charge is debited exactly once')]
+    #[Then('charge :charge was taken from the balance only once')]
     public function theChargeIsDebitedExactlyOnce(string $charge): void
     {
         $ref = $this->ref('charge', $charge);
@@ -273,14 +268,14 @@ final class CustomerBalanceContext implements Context
 
         if (Iter\count($debits) !== 1) {
             throw new RuntimeException(
-                'Expected exactly one billing.balance.debited fact naming the charge, found '
+                'Expected exactly one billing.balance.debited event naming the charge, found '
                 . Iter\count($debits)
                 . '.',
             );
         }
     }
 
-    #[Then('order :order received :count balance application(s)')]
+    #[Then('order :order was paid from the balance :count time(s)')]
     public function orderReceivedBalanceApplications(string $order, int $count): void
     {
         $id = OrderId::fromString($order);
@@ -291,44 +286,51 @@ final class CustomerBalanceContext implements Context
 
         if (Iter\count($applications) !== $count) {
             throw new RuntimeException(
-                "Expected {$count} billing.balance.applied_to_order facts for {$order}, found "
+                "Expected {$count} billing.balance.applied_to_order events for {$order}, found "
                 . Iter\count($applications)
                 . '.',
             );
         }
     }
 
-    #[Then('a :name fact is emitted')]
-    public function aFactIsEmitted(string $name): void
+    #[Then('the credit is recorded')]
+    public function theCreditIsRecorded(): void
     {
-        foreach ($this->released() as $event) {
-            if ((CustomerBalanceEventNames::MAP[$event::class] ?? null) === $name) {
-                return;
-            }
-        }
-
-        throw new RuntimeException("Expected a {$name} fact among the emitted events.");
+        $this->assertRecorded('billing.balance.credited');
     }
 
-    #[Then('a :name fact for :amount GBP is emitted')]
-    public function aFactForAmountIsEmitted(string $name, string $amount): void
+    #[Then('the balance records :amount GBP spent on the order')]
+    public function theBalanceRecordsSpentOnTheOrder(string $amount): void
     {
-        $money = Money::of($amount, 'GBP');
+        $this->assertRecorded('billing.balance.applied_to_order', $amount);
+    }
 
-        foreach ($this->released() as $event) {
-            if (
-                (CustomerBalanceEventNames::MAP[$event::class] ?? null) === $name
-                && $event->amount->isEqualTo($money)
-            ) {
-                return;
-            }
-        }
+    #[Then('the balance records the provider using :amount GBP')]
+    public function theBalanceRecordsTheProviderUsing(string $amount): void
+    {
+        $this->assertRecorded('billing.balance.gateway_application_ingested', $amount);
+    }
 
-        throw new RuntimeException("Expected a {$name} fact carrying GBP {$amount}.");
+    #[Then('the difference from the merchant\'s copy is reported')]
+    public function theDifferenceIsReported(): void
+    {
+        $this->assertRecorded('billing.balance.mirror_discrepancy_detected');
+    }
+
+    #[Then('the withdrawal is recorded as paid')]
+    public function theWithdrawalIsRecordedAsPaid(): void
+    {
+        $this->assertRecorded('billing.balance.withdrawal_paid');
+    }
+
+    #[Then('the withdrawal is recorded as failed')]
+    public function theWithdrawalIsRecordedAsFailed(): void
+    {
+        $this->assertRecorded('billing.balance.withdrawal_failed');
     }
 
     /** The top-up's captured amount bounds what its card can take back. */
-    #[When(':amount GBP of it is withdrawn back to the card that topped it up with :captured GBP')]
+    #[When('the customer withdraws :amount GBP back to the card, whose top-up charge took :captured GBP')]
     public function isWithdrawnBackToTheCard(string $amount, string $captured): void
     {
         $result = $this->require()->requestWithdrawal(
@@ -341,7 +343,7 @@ final class CustomerBalanceContext implements Context
     }
 
     /** A charge this balance never saw, such as another customer's top-up. */
-    #[When(':amount GBP of it is withdrawn back to the card behind charge :charge, which captured :captured GBP')]
+    #[When('the customer withdraws :amount GBP back to the card behind charge :charge, which took :captured GBP')]
     public function isWithdrawnBackToAnotherCard(string $amount, string $charge, string $captured): void
     {
         $result = $this->require()->requestWithdrawal(
@@ -353,7 +355,7 @@ final class CustomerBalanceContext implements Context
         $this->withdrawalRejection = $result->isErr() ? $result->unwrapErr()->reason->value : null;
     }
 
-    #[When('the gateway accepts the refund for the withdrawal')]
+    #[When('the provider accepts the refund for the withdrawal')]
     public function theGatewayAcceptsTheRefund(): void
     {
         $this->require()->submitWithdrawal(
@@ -362,13 +364,13 @@ final class CustomerBalanceContext implements Context
         );
     }
 
-    #[When('the gateway confirms the refund for the withdrawal')]
+    #[When('the provider confirms it has paid the refund for the withdrawal')]
     public function theGatewayConfirmsTheRefund(): void
     {
         $this->require()->markWithdrawalPaid(self::withdrawal(), Instant::of(1_750_000_100));
     }
 
-    #[When('the gateway declines the refund for the withdrawal')]
+    #[When('the provider declines the refund for the withdrawal')]
     public function theGatewayDeclinesTheRefund(): void
     {
         $this->require()->failWithdrawal(
@@ -390,7 +392,7 @@ final class CustomerBalanceContext implements Context
         }
     }
 
-    #[Then('the withdrawal produces a :type of :amount GBP')]
+    #[Then('the withdrawal is booked as a :type of :amount GBP')]
     public function theWithdrawalProduces(string $type, string $amount): void
     {
         $payout = $this
@@ -405,12 +407,32 @@ final class CustomerBalanceContext implements Context
         $this->assertMoney($amount, 'GBP', $payout->money, 'a payout of');
     }
 
-    #[Then('the withdrawal produces no payout')]
+    #[Then('nothing is booked for the withdrawal')]
     public function theWithdrawalProducesNoPayout(): void
     {
         if ($this->require()->producedWithdrawalTransaction(self::withdrawal())->isSome()) {
             throw new RuntimeException('A withdrawal that was not paid must post nothing.');
         }
+    }
+
+    /** An event, by its stored name, that this scenario released; with an amount, it must carry exactly that. */
+    private function assertRecorded(string $name, ?string $amount = null): void
+    {
+        foreach ($this->released() as $event) {
+            if ((CustomerBalanceEventNames::MAP[$event::class] ?? null) !== $name) {
+                continue;
+            }
+
+            if ($amount === null || $event->amount->isEqualTo(Money::of($amount, 'GBP'))) {
+                return;
+            }
+        }
+
+        throw new RuntimeException(
+            $amount === null
+                ? "Expected a {$name} event among those released."
+                : "Expected a {$name} event carrying GBP {$amount}.",
+        );
     }
 
     private static function withdrawal(): WithdrawalId
@@ -419,10 +441,10 @@ final class CustomerBalanceContext implements Context
     }
 
     /**
-     * Every emitted fact this scenario has seen.
+     * Every event this scenario has seen recorded.
      *
      * `releaseEvents()` drains the buffer, so accumulating here is what lets more
-     * than one Then step assert on the same fact, in any order.
+     * than one Then step assert on the same event, in any order.
      *
      * @return list<object>
      */

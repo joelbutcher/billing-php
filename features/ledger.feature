@@ -1,32 +1,33 @@
 Feature: Double-entry ledger postings
-  Only confirmed money-movement facts and referenced domain events reach the
-  ledger. Every journal entry balances to zero per currency; the default
-  posting policy picks each transaction's debit and credit accounts; the
-  agency preset guarantees amounts owed onward never land in income.
-  Every assertion below reads back from the persisted event stream.
+  The ledger only takes money that has really moved and orders that have really
+  been placed. Each one becomes a journal entry that debits one or more accounts
+  and credits others by the same amount, so every entry balances in each
+  currency. Which accounts an entry uses depends on what happened. An agency,
+  which collects money on behalf of others, never books the money it owes them
+  as its own income.
 
-  Scenario: Placing an order posts receivable against revenue
-    Given an open ledger with the merchant chart
-    When an order placement of "90.00" GBP is journalled from event "order-1.placed"
+  Scenario: Placing an order debits receivables and credits revenue
+    Given a merchant ledger
+    When order "order-1" is placed for "90.00" GBP
     Then the entry debits "accounts_receivable" with "90.00" GBP
     And the entry credits "revenue" with "90.00" GBP
     And the entry has exactly 2 lines
-    And the ledger stream records 0 transactions and 1 posted journal entry
+    And the ledger now holds 0 transactions and 1 journal entry
 
-  Scenario: A taxed placement splits net revenue from the tax owed to the authority
-    Given an open ledger with the merchant chart
-    When an order placement of "120.00" GBP is journalled from event "order-2.placed" with tax:
+  Scenario: The tax on an order is owed to the tax authority, not earned
+    Given a merchant ledger
+    When order "order-2" is placed for "120.00" GBP, including tax:
       | code    | amount |
       | VAT_STD | 20.00  |
     Then the entry debits "accounts_receivable" with "120.00" GBP
     And the entry credits "revenue" with "100.00" GBP
     And the entry credits "tax_liability:VAT_STD" with "20.00" GBP
     And the entry has exactly 3 lines
-    And the income credited totals exactly "100.00" GBP
+    And the entry credits exactly "100.00" GBP to income
 
-  Scenario: A mixed-rate basket owes each tax code its own liability
-    Given an open ledger with the merchant chart
-    When an order placement of "126.00" GBP is journalled from event "order-3.placed" with tax:
+  Scenario: Each tax rate on an order is owed separately
+    Given a merchant ledger
+    When order "order-3" is placed for "126.00" GBP, including tax:
       | code    | amount |
       | VAT_STD | 20.00  |
       | VAT_RED | 6.00   |
@@ -36,27 +37,30 @@ Feature: Double-entry ledger postings
     And the entry credits "tax_liability:VAT_RED" with "6.00" GBP
     And the entry has exactly 4 lines
 
-  Scenario: An order-level discount comes off revenue and never off the tax
-    Given an open ledger with the merchant chart
-    When a placed order of "100.00" GBP plus "20.00" GBP of "VAT_STD" tax, discounted by "10.00" GBP, has its placement journalled
+  Scenario: A discount on the whole order comes off revenue and leaves the tax alone
+    Given a merchant ledger
+    When a customer places an order for "100.00" GBP plus "20.00" GBP of "VAT_STD", with a "10.00" GBP discount
     Then the entry debits "accounts_receivable" with "110.00" GBP
     And the entry credits "revenue" with "90.00" GBP
     And the entry credits "tax_liability:VAT_STD" with "20.00" GBP
     And the entry has exactly 3 lines
-    And the posted journal source references the order's placement event
+    And the entry points back to the order's placement
 
-  Scenario: A subscription defers its revenue instead of recognising it at placement
-    Given an open ledger with the merchant chart deferring revenue recognition
-    When an order placement of "90.00" GBP is journalled from event "sub-1.placed"
+  Scenario: A subscription puts its revenue aside to be earned later
+    Revenue that is paid for now but earned over time goes to deferred revenue
+    when the order is placed, not straight to revenue.
+
+    Given a merchant ledger that defers revenue
+    When order "sub-1" is placed for "90.00" GBP
     Then the entry debits "accounts_receivable" with "90.00" GBP
     And the entry credits "deferred_revenue" with "90.00" GBP
-    And no entry line touches "revenue"
-    And the income credited totals exactly "0.00" GBP
+    And the entry posts nothing to "revenue"
+    And the entry credits exactly "0.00" GBP to income
     And the entry has exactly 2 lines
 
-  Scenario: Deferring the revenue never defers the tax
-    Given an open ledger with the merchant chart deferring revenue recognition
-    When an order placement of "120.00" GBP is journalled from event "sub-2.placed" with tax:
+  Scenario: Deferring revenue does not defer the tax
+    Given a merchant ledger that defers revenue
+    When order "sub-2" is placed for "120.00" GBP, including tax:
       | code    | amount |
       | VAT_STD | 20.00  |
     Then the entry debits "accounts_receivable" with "120.00" GBP
@@ -64,164 +68,162 @@ Feature: Double-entry ledger postings
     And the entry credits "tax_liability:VAT_STD" with "20.00" GBP
     And the entry has exactly 3 lines
 
-  Scenario: An order placed by the production Ordering aggregate can defer its revenue
-    Given an open ledger with the merchant chart deferring revenue recognition
-    When a placed order worth "90.00" GBP has its placement journalled to the ledger
+  Scenario: A real order can defer its revenue
+    Given a merchant ledger that defers revenue
+    When a customer places an order for "90.00" GBP
     Then the entry credits "deferred_revenue" with "90.00" GBP
-    And the posted journal source references the order's placement event
+    And the entry points back to the order's placement
 
-  Scenario: A captured charge posts gateway clearing against receivable
-    Given an open ledger with the merchant chart
+  Scenario: A captured charge moves the debt into the gateway's clearing account
+    Given a merchant ledger
     When a "charge" transaction of "90.00" GBP from provider "stripe" is recorded
     Then the entry debits "gateway_clearing:stripe" with "90.00" GBP
     And the entry credits "accounts_receivable" with "90.00" GBP
-    And the ledger stream records 1 transaction and 1 posted journal entry
-    And the posted journal source is the transaction "txn-1"
+    And the ledger now holds 1 transaction and 1 journal entry
+    And the entry points back to transaction "txn-1"
 
-  Scenario Outline: A payout posts to its configured bank account
-    Given an open ledger with the merchant chart and payout bank "<bank>"
+  Scenario Outline: A payout goes into the bank account the merchant chose
+    Given a merchant ledger that pays out to bank "<bank>"
     When a "payout" transaction of "500.00" GBP from provider "stripe" is recorded
     Then the entry debits "<account>" with "500.00" GBP
     And the entry credits "gateway_clearing:stripe" with "500.00" GBP
-    And the ledger stream records 1 transaction and 1 posted journal entry
+    And the ledger now holds 1 transaction and 1 journal entry
 
     Examples:
       | bank        | account          |
       | ops-account | bank:ops-account |
       | reserve     | bank:reserve     |
 
-  Scenario Outline: A returned fee and a reversed payout post their forward pair the other way round
-    A gateway handing a fee back, or pulling a payout back out of the bank,
-    moves money between the same two accounts as the fee or the payout did,
-    in the opposite direction. The amount stays positive; the type carries the
-    direction.
+  Scenario Outline: A returned fee or a reversed payout posts the other way round
+    A gateway can hand a fee back, or take a payout back out of the bank. The
+    money then moves between the same two accounts as before, in the opposite
+    direction. The amount stays positive. The transaction type says which way
+    it goes.
 
-    Given an open ledger with the merchant chart and payout bank "ops-account"
+    Given a merchant ledger that pays out to bank "ops-account"
     When a "<type>" transaction of "12.00" GBP from provider "stripe" is recorded
     Then the entry debits "gateway_clearing:stripe" with "12.00" GBP
     And the entry credits "<credit>" with "12.00" GBP
     And the entry has exactly 2 lines
-    And the ledger stream records 1 transaction and 1 posted journal entry
+    And the ledger now holds 1 transaction and 1 journal entry
 
     Examples:
       | type            | credit              |
       | fee_reversal    | gateway_fees:stripe |
       | payout_reversal | bank:ops-account    |
 
-  Scenario: A taxed credit note credited to the customer balance relieves exactly its tax
-    A return that nets a credit-note document below zero raises the excess as
-    customer credit, carrying the tax inside it. Credited to the balance, that
-    credit reverses only its net against income and hands the tax back out of
-    the liability the original sale raised. Posted gross instead, it
-    would leave the tax owed on goods that came back.
+  Scenario: A credit note kept on the customer's balance gives back exactly its tax
+    A customer who returns goods can get a credit note for more than they
+    still owe. The extra is kept as credit on their balance. The credit
+    takes its net amount off income and its tax off the VAT owed from the
+    original sale. If the whole amount came off income, the merchant would
+    still owe VAT on goods that came back.
 
-    Given an open ledger with the merchant chart
-    When an order placement of "120.00" GBP is journalled from event "order-20.placed" with tax:
+    Given a merchant ledger
+    When order "order-20" is placed for "120.00" GBP, including tax:
       | code    | amount |
       | VAT_STD | 20.00  |
-    And a credit note returning "-120.00" GBP including "-20.00" GBP of "VAT_STD" tax is credited to the customer balance
+    And the customer gets a "120.00" GBP credit note for a return, including "20.00" GBP of "VAT_STD", and keeps it on their balance
     Then the entry debits "credit_notes" with "100.00" GBP
     And the entry debits "tax_liability:VAT_STD" with "20.00" GBP
     And the entry credits "customer_balance:internal" with "120.00" GBP
     And the entry has exactly 3 lines
-    And across the ledger "tax_liability:VAT_STD" nets to "0.00" GBP
-    And the ledger stream records 1 transaction and 2 posted journal entries
+    And the ledger shows "0.00" GBP of "VAT_STD" still owed
+    And the ledger now holds 1 transaction and 2 journal entries
 
-  Scenario: A credit that outweighs a differently-taxed charge still owes that charge's tax
-    A return of a standard-rated item that also charges a reduced-rate
-    replacement nets below zero. The credit relieves the returned item's tax,
-    but the replacement's tax was charged and is still owed: it travels on the
-    credit as a negative code. Credited to the balance, the entry relieves the
-    one code and raises the other, so each side moves the gross plus the tax
-    still owed, and the ledger records exactly the posting its policy builds.
+  Scenario: A credit note that also charges for a replacement still owes the replacement's tax
+    The customer returns a standard-rate item and is charged for a reduced-rate
+    replacement. The credit note comes to 70.00 in the customer's favour. The VAT
+    on the returned item is given back, but the replacement's VAT was charged
+    and is still owed. So the entry takes one rate off what is owed and adds to
+    the other.
 
-    Given an open ledger with the merchant chart
-    When an order placement of "120.00" GBP is journalled from event "order-21.placed" with tax:
+    Given a merchant ledger
+    When order "order-21" is placed for "120.00" GBP, including tax:
       | code    | amount |
       | VAT_STD | 20.00  |
-    And a credit note with these lines is credited to the customer balance:
-      | gross   | code    | tax    |
-      | -120.00 | VAT_STD | -20.00 |
-      | 50.00   | VAT_RED | 2.38   |
-    Then the entry debits "credit_notes" with "52.38" GBP
+    And a credit note with these lines is kept on the customer's balance:
+      | line     | amount | code    | tax   |
+      | returned | 120.00 | VAT_STD | 20.00 |
+      | charged  | 50.00  | VAT_RED | 5.00  |
+    Then the entry debits "credit_notes" with "55.00" GBP
     And the entry debits "tax_liability:VAT_STD" with "20.00" GBP
-    And the entry credits "tax_liability:VAT_RED" with "2.38" GBP
+    And the entry credits "tax_liability:VAT_RED" with "5.00" GBP
     And the entry credits "customer_balance:internal" with "70.00" GBP
     And the entry has exactly 4 lines
-    And across the ledger "tax_liability:VAT_STD" nets to "0.00" GBP
-    And across the ledger "tax_liability:VAT_RED" nets to "-2.38" GBP
-    And the ledger stream records 1 transaction and 2 posted journal entries
+    And the ledger shows "0.00" GBP of "VAT_STD" still owed
+    And the ledger shows "5.00" GBP of "VAT_RED" still owed
+    And the ledger now holds 1 transaction and 2 journal entries
 
-  Scenario: A dunning sequence terminates in a bad-debt write-off
-    Giving up on a debt needs its own transaction type: an adjustment posts
-    Dr accounts_receivable / Cr revenue and can only ever increase what is
-    owed, so a write-off debits bad debt instead.
+  Scenario: Writing off a debt books it as bad debt
+    Giving up on a debt needs its own transaction type. An adjustment debits
+    accounts_receivable and credits revenue, so it can only ever add to what the
+    customer owes. A write-off debits bad debt instead.
 
-    Given an open ledger with the merchant chart
+    Given a merchant ledger
     When a "write_off" transaction of "90.00" GBP from provider "stripe" is recorded
     Then the entry debits "bad_debt" with "90.00" GBP
     And the entry credits "accounts_receivable" with "90.00" GBP
-    And no entry line touches "revenue"
+    And the entry posts nothing to "revenue"
 
-  Scenario: A mis-posted entry is corrected by a reversing journal, never by amendment
-    Given an open ledger with the merchant chart
-    When an order placement of "120.00" GBP is journalled from event "order-9.placed" with tax:
+  Scenario: A wrong entry is corrected by reversing it, never by editing it
+    Given a merchant ledger
+    When order "order-9" is placed for "120.00" GBP, including tax:
       | code    | amount |
       | VAT_STD | 20.00  |
-    And that entry is reversed under event "order-9.placement-reversed"
+    And that entry is reversed
     Then the entry credits "accounts_receivable" with "120.00" GBP
     And the entry debits "revenue" with "100.00" GBP
     And the entry debits "tax_liability:VAT_STD" with "20.00" GBP
-    And the ledger stream records 0 transactions and 2 posted journal entries
+    And the ledger now holds 0 transactions and 2 journal entries
 
-  Scenario: A reversal into a closed period is refused, not silently swallowed
-    A reversing journal is the documented remedy for a mis-posted entry that
-    belongs to a closed period — but the reversal itself is dated, and a closed
-    period refuses it exactly as it would any other late fact. The refusal
-    step mirrors the placement step's Result-branching, so this case has
-    to fail loudly rather than assert against the original, unreversed entry.
+  Scenario: A reversal dated in a closed period is refused
+    Reversing is how a wrong entry is put right, but the reversal has its own
+    date. If that date falls in a period whose books are closed, the ledger
+    refuses it like any other late entry. The test entries are dated
+    15 June 2025.
 
-    Given an open ledger with the merchant chart
-    When an order placement of "120.00" GBP is journalled from event "order-11.placed"
-    And the accounting period "2026-01" is closed at "2026-02-01T00:00" UTC
-    And that entry is reversed under event "order-11.placement-reversed"
-    Then the ledger refuses the posting with "The ledger is closed through 2026-02-01T00:00Z and cannot accept an entry dated 2025-06-15T15:15Z."
-    And the ledger stream records 0 transactions and 1 posted journal entry
+    Given a merchant ledger
+    When order "order-11" is placed for "120.00" GBP
+    And the books for "2026-01" are closed at the start of "2026-02-01"
+    And that entry is reversed
+    Then the ledger refuses the entry with "The ledger is closed through 2026-02-01T00:00Z and cannot accept an entry dated 2025-06-15T15:15Z."
+    And the ledger now holds 0 transactions and 1 journal entry
 
-  Scenario: A closed period will not accept a late fact
-    Closing signs the books off, so the numbers a period was closed with stay
-    reproducible by replaying to the close. A late fact belongs in an
-    open period, and which one is an accounting judgement the core has no
-    standing to make — so it refuses rather than guessing.
+  Scenario: Closed books do not accept a late entry
+    Closing a period signs its books off, so its figures stay the same however
+    often they are rebuilt. A late entry belongs in a period that is still open.
+    Choosing which one is a judgement for the merchant's accountants, so the
+    ledger refuses rather than guessing.
 
-    Given an open ledger with the merchant chart
-    When the accounting period "2026-01" is closed at "2026-02-01T00:00" UTC
-    And an order placement of "90.00" GBP dated "2026-01-15T00:00" UTC is journalled from event "late.placed"
-    Then the ledger refuses the posting with "The ledger is closed through 2026-02-01T00:00Z and cannot accept an entry dated 2026-01-15T00:00Z."
-    And the ledger stream records 0 transactions and 0 posted journal entries
+    Given a merchant ledger
+    When the books for "2026-01" are closed at the start of "2026-02-01"
+    And order "late" is placed for "90.00" GBP on "2026-01-15"
+    Then the ledger refuses the entry with "The ledger is closed through 2026-02-01T00:00Z and cannot accept an entry dated 2026-01-15T00:00Z."
+    And the ledger now holds 0 transactions and 0 journal entries
 
-  Scenario: Closing a period does not stop the ledger
-    Given an open ledger with the merchant chart
-    When the accounting period "2026-01" is closed at "2026-02-01T00:00" UTC
-    And an order placement of "90.00" GBP dated "2026-02-15T00:00" UTC is journalled from event "next.placed"
+  Scenario: The ledger keeps taking entries after a period is closed
+    Given a merchant ledger
+    When the books for "2026-01" are closed at the start of "2026-02-01"
+    And order "next" is placed for "90.00" GBP on "2026-02-15"
     Then the entry debits "accounts_receivable" with "90.00" GBP
     And the entry credits "revenue" with "90.00" GBP
-    And the ledger stream records 0 transactions and 1 posted journal entry
+    And the ledger now holds 0 transactions and 1 journal entry
 
-  Scenario: Closes run forward and are never repeated
-    Given an open ledger with the merchant chart
-    When the accounting period "2026-01" is closed at "2026-02-01T00:00" UTC
-    And the accounting period "2026-01" is closed at "2026-02-01T00:00" UTC
-    Then the ledger refuses the close with "The ledger is already closed through 2026-02-01T00:00Z; a close must move forward."
+  Scenario: The same period cannot be closed twice
+    Given a merchant ledger
+    When the books for "2026-01" are closed at the start of "2026-02-01"
+    And the books for "2026-01" are closed at the start of "2026-02-01"
+    Then the ledger refuses to close the books with "The ledger is already closed through 2026-02-01T00:00Z; a close must move forward."
 
-  Scenario Outline: A balance credit posts against whoever funded it
-    The stored balance is a liability to the customer whichever way the credit
-    arose, so the CreditSource decides the debit side and nothing else does.
-    Posting every credit against receivables would leave the business's own
-    costs sitting in what customers owed.
+  Scenario Outline: Credit on a customer's balance is charged to whoever paid for it
+    Credit on a customer's balance is money the merchant owes the customer,
+    however it arose. What differs is where it came from, and that decides the
+    account that is debited. If every credit were debited to receivables, the
+    merchant's own costs, such as goodwill, would look like money customers owed.
 
-    Given an open ledger with the merchant chart
-    When a balance credit of "25.00" GBP from source "<source>" is recorded
+    Given a merchant ledger
+    When a "<source>" credit of "25.00" GBP goes on the customer's balance
     Then the entry debits "<debit>" with "25.00" GBP
     And the entry credits "customer_balance:internal" with "25.00" GBP
     And the entry has exactly 2 lines
@@ -234,8 +236,8 @@ Feature: Double-entry ledger postings
       | credit_note       | credit_notes        |
       | refund_to_balance | refunds             |
 
-  Scenario: One ledger pays out to a different bank for each currency
-    Given an open ledger with the merchant chart routing payouts by currency:
+  Scenario: Each currency can be paid out to a different bank
+    Given a merchant ledger that pays each currency out to its own bank:
       | currency | bank          |
       | GBP      | acme_bank_gbp |
       | EUR      | acme_bank_eur |
@@ -245,31 +247,34 @@ Feature: Double-entry ledger postings
       | transaction | account            | amount | currency |
       | po-gbp      | bank:acme_bank_gbp | 500.00 | GBP      |
       | po-eur      | bank:acme_bank_eur | 300.00 | EUR      |
-    And the ledger stream records 2 transactions and 2 posted journal entries
+    And the ledger now holds 2 transactions and 2 journal entries
 
-  Scenario: A payout in an unrouted currency is refused rather than paid into the wrong account
-    Given an open ledger with the merchant chart routing payouts by currency:
+  Scenario: A payout in a currency with no bank is refused rather than sent to the wrong account
+    Given a merchant ledger that pays each currency out to its own bank:
       | currency | bank          |
       | GBP      | acme_bank_gbp |
     When a payout of "300.00" in "USD" is recorded as "po-usd"
     Then the ledger refuses the payout with "No payout bank is routed for USD."
-    And the ledger stream records 0 transactions and 0 posted journal entries
+    And the ledger now holds 0 transactions and 0 journal entries
 
-  Scenario: Money owed onward to a principal never lands in income
-    Given an open ledger with the agency chart
-    When a collected payment of "100.00" GBP for principal "acme_principal" is journalled as "80.00" GBP owed onward, "15.00" GBP fee and "5.00" GBP commission
+  Scenario: An agency never counts money it owes its principal as income
+    The agency collects the whole payment but keeps only its fee and commission.
+    The rest is owed onward to the principal, the business it sold for.
+
+    Given an agency ledger
+    When "100.00" GBP is collected for principal "acme_principal", split as "80.00" GBP owed to them, a "15.00" GBP fee and "5.00" GBP commission
     Then the entry has exactly 4 lines
     And the entry debits "accounts_receivable" with "100.00" GBP
     And the entry credits "principal_creditor:acme_principal" with "80.00" GBP
     And the entry credits "fee_income" with "15.00" GBP
     And the entry credits "commission_income:acme_principal" with "5.00" GBP
-    And the income credited totals exactly "20.00" GBP
-    And no entry line touches "revenue"
+    And the entry credits exactly "20.00" GBP to income
+    And the entry posts nothing to "revenue"
 
-  Scenario: An order placed by the production Ordering aggregate journals its placement
-    Given an open ledger with the merchant chart
-    When a placed order worth "90.00" GBP has its placement journalled to the ledger
+  Scenario: A real order is posted to the ledger when it is placed
+    Given a merchant ledger
+    When a customer places an order for "90.00" GBP
     Then the entry debits "accounts_receivable" with "90.00" GBP
     And the entry credits "revenue" with "90.00" GBP
-    And the posted journal source references the order's placement event
-    And the ledger stream records 0 transactions and 1 posted journal entry
+    And the entry points back to the order's placement
+    And the ledger now holds 0 transactions and 1 journal entry

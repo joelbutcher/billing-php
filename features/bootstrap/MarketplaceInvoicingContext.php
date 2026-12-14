@@ -146,7 +146,7 @@ final class MarketplaceInvoicingContext implements Context
 
     // --- Marketplace ---------------------------------------------------------
 
-    #[Given('a marketplace on the agency chart')]
+    #[Given("a marketplace that sells as each seller's agent")]
     public function aMarketplaceOnTheAgencyChart(): void
     {
         $this->open(new AgencyChartOfAccounts());
@@ -159,15 +159,23 @@ final class MarketplaceInvoicingContext implements Context
      * is noted as having nowhere to book.
      */
     #[Given(
-        'marketplace order :order owes seller :seller :onward GBP, with :commission GBP commission and :vat GBP VAT on the commission',
+        'order :order from seller :seller comes to :total GBP, which is :onward GBP for the seller, :commission GBP commission and :vat GBP VAT on the commission',
     )]
     public function theOrderOwesTheSeller(
         string $order,
         string $seller,
+        string $total,
         string $onward,
         string $commission,
         string $vat,
     ): void {
+        if (!Money::of($onward, 'GBP')->plus(Money::of($commission, 'GBP'))->plus(Money::of(
+            $vat,
+            'GBP',
+        ))->isEqualTo(Money::of($total, 'GBP'))) {
+            throw new RuntimeException("The parts of order {$order} do not add up to GBP {$total}.");
+        }
+
         $placementId = self::placementId($order);
 
         if ($this->requirePlacements()->retrieve($placementId)->aggregateRootVersion() > 0) {
@@ -202,7 +210,7 @@ final class MarketplaceInvoicingContext implements Context
     }
 
     /** A refund to the buyer's card, decided on the placement's stream and posted from the split it recorded. */
-    #[Given('the buyer is refunded :amount GBP of marketplace order :order, :vat GBP of it VAT')]
+    #[Given('the buyer is refunded :amount GBP of order :order, including :vat GBP of VAT')]
     public function theBuyerIsRefunded(string $amount, string $order, string $vat): void
     {
         $refund = new Transaction(
@@ -233,9 +241,7 @@ final class MarketplaceInvoicingContext implements Context
         $this->firstOutcomes[$order] = $outcome;
     }
 
-    #[When(
-        'the placement for marketplace order :order is rebuilt from its stored events and the same refund is handled again',
-    )]
+    #[When("the refund for order :order arrives again, after the seller's share is rebuilt from its stored history")]
     public function thePlacementIsRebuiltAndTheRefundHandledAgain(string $order): void
     {
         $messages = $this->placementMessages ?? throw new RuntimeException('The scenario has no marketplace.');
@@ -251,7 +257,7 @@ final class MarketplaceInvoicingContext implements Context
         $rebuilt->persist($placement);
     }
 
-    #[Then('the rebuilt placement reports a redelivery with the split it first recorded')]
+    #[Then('it is recognised as a repeat and given the same split as the first time')]
     public function theRebuiltPlacementReportsARedelivery(): void
     {
         $replayed = $this->replayedOutcome ?? throw new RuntimeException('Nothing was replayed.');
@@ -289,7 +295,7 @@ final class MarketplaceInvoicingContext implements Context
      * cannot do, then posts the chargeback the only way the core has.
      */
     #[When(
-        "the buyer's card payment for marketplace order :order is charged back for :amount GBP, the consumer putting :share GBP of it on the seller",
+        "the buyer's card payment for order :order is charged back for :amount GBP, and the platform's seller terms put :share GBP of it on the seller",
     )]
     public function theBuyersPaymentIsChargedBack(string $order, string $amount, string $share): void
     {
@@ -315,7 +321,7 @@ final class MarketplaceInvoicingContext implements Context
         $this->post($chargeback);
     }
 
-    #[Then('each seller in marketplace order :order has its share booked on its own placement')]
+    #[Then("each seller's share of order :order is kept separately")]
     public function eachSellerHasItsOwnPlacement(string $order): void
     {
         $displaced = $this->displacedSellers[$order] ?? [];
@@ -335,7 +341,7 @@ final class MarketplaceInvoicingContext implements Context
 
     // --- Business invoicing --------------------------------------------------
 
-    #[Given('business invoice :invoice for :amount GBP is open')]
+    #[Given('invoice :invoice is for :amount GBP')]
     public function aBusinessInvoiceIsOpen(string $invoice, string $amount): void
     {
         $this->invoices[$invoice] = Allocation::open(
@@ -349,7 +355,7 @@ final class MarketplaceInvoicingContext implements Context
      * Records the capture, then allocates part of it. The capture is kept so each
      * later allocation from the payment can pass it as the payment's capacity.
      */
-    #[When('payment :payment of :captured GBP is captured and pays :amount GBP towards business invoice :invoice')]
+    #[When('payment :payment takes :captured GBP from the customer and puts :amount GBP towards invoice :invoice')]
     public function aPaymentIsCapturedAndPays(string $payment, string $captured, string $amount, string $invoice): void
     {
         $this->captured[$payment] = Money::of($captured, 'GBP');
@@ -362,7 +368,7 @@ final class MarketplaceInvoicingContext implements Context
      * everything it has offered so far, overpaid excess included; a payment whose
      * capture was never stated is offered whole.
      */
-    #[When('payment :payment pays :amount GBP towards business invoice :invoice')]
+    #[When('payment :payment puts :amount GBP towards invoice :invoice')]
     public function paymentPays(string $payment, string $amount, string $invoice): void
     {
         $offered = Money::of($amount, 'GBP');
@@ -380,7 +386,7 @@ final class MarketplaceInvoicingContext implements Context
      * Allocates part of a captured payment to one invoice and keeps a refusal,
      * so a scenario can assert that the core refused it.
      */
-    #[When('payment :payment tries to pay :amount GBP towards business invoice :invoice')]
+    #[When('payment :payment tries to put :amount GBP towards invoice :invoice')]
     public function paymentTriesToPay(string $payment, string $amount, string $invoice): void
     {
         $captured = $this->captured[$payment] ?? throw new RuntimeException("Payment {$payment} was never captured.");
@@ -396,8 +402,8 @@ final class MarketplaceInvoicingContext implements Context
         }
     }
 
-    #[Then('business invoice :invoice has :amount GBP outstanding')]
-    public function theInvoiceHasOutstanding(string $invoice, string $amount): void
+    #[Then(':amount GBP of invoice :invoice is still unpaid')]
+    public function theInvoiceHasOutstanding(string $amount, string $invoice): void
     {
         $remaining = $this->invoice($invoice)->remaining();
 
@@ -408,8 +414,14 @@ final class MarketplaceInvoicingContext implements Context
         }
     }
 
-    #[Then('business invoice :invoice reports :amount GBP overpaid')]
-    public function theInvoiceReportsOverpaid(string $invoice, string $amount): void
+    #[Then('invoice :invoice is paid in full')]
+    public function theInvoiceIsPaidInFull(string $invoice): void
+    {
+        $this->theInvoiceHasOutstanding('0.00', $invoice);
+    }
+
+    #[Then(':amount GBP was overpaid on invoice :invoice')]
+    public function theInvoiceReportsOverpaid(string $amount, string $invoice): void
     {
         $excess = $this->invoice($invoice)->overpaymentExcess();
 
@@ -418,7 +430,7 @@ final class MarketplaceInvoicingContext implements Context
         }
     }
 
-    #[Then('the allocation of payment :payment to business invoice :invoice is refused')]
+    #[Then('putting payment :payment towards invoice :invoice is refused')]
     public function theAllocationIsRefused(string $payment, string $invoice): void
     {
         if (!($this->beyondCapture["{$payment}>{$invoice}"] ?? false)) {
@@ -434,25 +446,23 @@ final class MarketplaceInvoicingContext implements Context
         }
     }
 
-    #[Given('a business ledger on the merchant chart')]
+    #[Given("a merchant's ledger")]
     public function aBusinessLedgerOnTheMerchantChart(): void
     {
         $this->open(new DefaultChartOfAccounts());
     }
 
     /** The invoice's placement, posted by the production placement policy from its totals. */
-    #[Given('business invoice :invoice for :net GBP plus :vat GBP VAT is booked for customer :customer')]
-    public function aTaxedInvoiceIsBooked(string $invoice, string $net, string $vat, string $customer): void
+    #[Given('the merchant invoices customer :customer :total GBP on invoice :invoice, including :vat GBP of VAT')]
+    public function aTaxedInvoiceIsBooked(string $customer, string $total, string $invoice, string $vat): void
     {
         $vatAmount = Money::of($vat, 'GBP');
         $source = JournalSource::fromEvent("billing.order.placed:{$invoice}");
         $entry = new DefaultPlacementPolicy()
-            ->postPlacement(
-                $source,
-                self::at('2027-01-01'),
-                new OrderTotals(Money::of($net, 'GBP')->plus($vatAmount), [new TaxTotal('VAT', $vatAmount)]),
-                $this->requireChart(),
-            )
+            ->postPlacement($source, self::at('2027-01-01'), new OrderTotals(Money::of($total, 'GBP'), [new TaxTotal(
+                'VAT',
+                $vatAmount,
+            )]), $this->requireChart())
             ->expect('a taxed invoice posts an entry');
 
         $this->recordEntry($source, $entry);
@@ -462,9 +472,7 @@ final class MarketplaceInvoicingContext implements Context
      * The consumer supplies the tax the write-off relieves. A write-off is the one
      * bad-debt fact the core has, and it cannot carry tax, so the relief has nowhere to go.
      */
-    #[When(
-        'business invoice :invoice is written off as a bad debt of :amount GBP, the consumer relieving :vat GBP of VAT',
-    )]
+    #[When('the merchant writes off invoice :invoice as a bad debt of :amount GBP, and claims back :vat GBP of VAT')]
     public function theInvoiceIsWrittenOff(string $invoice, string $amount, string $vat): void
     {
         if (Money::of($vat, 'GBP')->isGreaterThan(Money::of($amount, 'GBP'))) {
@@ -484,7 +492,7 @@ final class MarketplaceInvoicingContext implements Context
     }
 
     /** An interest invoice of its own, placed to a revenue category the chart already offers. */
-    #[When('late-payment interest of :amount GBP is invoiced on business invoice :invoice')]
+    #[When('the customer is invoiced :amount GBP of interest for paying invoice :invoice late')]
     public function lateInterestIsInvoiced(string $amount, string $invoice): void
     {
         $chart = $this->requireChart();
@@ -506,8 +514,8 @@ final class MarketplaceInvoicingContext implements Context
      * The charge is recorded in EUR. The rate it was booked at has nowhere to live
      * in the core; the scenario's expectations are worked out from it.
      */
-    #[Given('a :amount EUR card charge :charge is booked at :rate GBP per EUR')]
-    public function aEurChargeIsBooked(string $amount, string $charge, string $rate): void
+    #[Given('card charge :charge takes :amount EUR from the customer, at :rate GBP to the euro')]
+    public function aEurChargeIsBooked(string $charge, string $amount, string $rate): void
     {
         $transaction = new Transaction(
             $this->nextTransactionId(),
@@ -551,7 +559,7 @@ final class MarketplaceInvoicingContext implements Context
         }
     }
 
-    #[Then('settlement line :charge is matched with no discrepancy')]
+    #[Then('the payout matches card charge :charge with nothing to look into')]
     public function theSettlementLineIsMatched(string $charge): void
     {
         $settlement = $this->settlement ?? throw new RuntimeException('No payout report was ingested.');
@@ -571,7 +579,7 @@ final class MarketplaceInvoicingContext implements Context
         }
     }
 
-    #[When('the buyer is refunded :amount EUR on card charge :charge through the provider')]
+    #[When('the customer is refunded :amount EUR of card charge :charge')]
     public function theBuyerIsRefundedInEur(string $amount, string $charge): void
     {
         $known = $this->charges[$charge] ?? throw new RuntimeException("Charge {$charge} was never booked.");
@@ -584,8 +592,8 @@ final class MarketplaceInvoicingContext implements Context
 
     // --- Refund webhooks -----------------------------------------------------
 
-    #[Given('a :amount GBP refund :refund is requested against card charge :charge')]
-    public function aRefundIsRequested(string $amount, string $refund, string $charge): void
+    #[Given('the merchant asks the provider to refund :amount GBP of card charge :charge as refund :refund')]
+    public function aRefundIsRequested(string $amount, string $charge, string $refund): void
     {
         $this->refusal = null;
         $captured = new Transaction(
@@ -600,20 +608,20 @@ final class MarketplaceInvoicingContext implements Context
         $this->refunds[$refund] = $this->requestRefund($refund, $captured, Money::of($amount, 'GBP'));
     }
 
-    #[Given('the provider acknowledges refund :refund')]
+    #[Given('the provider accepts refund :refund')]
     public function theProviderAcknowledgesTheRefund(string $refund): void
     {
         $this->refund($refund)->submitToGateway(new GatewayAck(self::refundRef($refund), self::at('2027-01-20')));
     }
 
     /** The gateway took the instruction but the call timed out, so no acknowledgement is recorded. */
-    #[Given('the provider times out before acknowledging refund :refund')]
+    #[Given('the provider times out before accepting refund :refund')]
     public function theProviderTimesOut(string $refund): void
     {
         $this->refund($refund);
     }
 
-    #[Given("the provider's refund-succeeded webhook for :refund arrives")]
+    #[Given("the provider's webhook saying refund :refund succeeded arrives")]
     public function theRefundSucceededWebhookArrives(string $refund): void
     {
         try {
@@ -627,13 +635,13 @@ final class MarketplaceInvoicingContext implements Context
         }
     }
 
-    #[When("the provider's late acknowledgement of refund :refund arrives")]
+    #[When("the provider's late reply accepting refund :refund arrives")]
     public function theLateAcknowledgementArrives(string $refund): void
     {
         $this->refund($refund)->submitToGateway(new GatewayAck(self::refundRef($refund), self::at('2027-01-22')));
     }
 
-    #[Given('the merchant posts succeeded refund :refund')]
+    #[Given('the merchant records refund :refund in its books')]
     public function theMerchantPostsTheRefund(string $refund): void
     {
         $this->post($this->refund($refund)->producedTransaction()->expect('a succeeded refund yields its transaction'));
@@ -643,7 +651,7 @@ final class MarketplaceInvoicingContext implements Context
      * A provider's failure is a decline while the refund is pending, and a reversal
      * once it has succeeded: the translator reads which from the refund's state.
      */
-    #[When("the provider's refund-failed webhook for :refund arrives")]
+    #[When("the provider's webhook saying refund :refund failed arrives")]
     public function theRefundFailedWebhookArrives(string $refund): void
     {
         $error = new GatewayError(
@@ -667,7 +675,7 @@ final class MarketplaceInvoicingContext implements Context
         }
     }
 
-    #[When('the merchant posts the reversal of refund :refund')]
+    #[When('the merchant records the reversal of refund :refund in its books')]
     public function theMerchantPostsTheReversal(string $refund): void
     {
         $this->post($this->refund($refund)->reversalTransaction()->expect('a reversed refund yields its reversal'));
@@ -687,14 +695,103 @@ final class MarketplaceInvoicingContext implements Context
 
     // --- Books ---------------------------------------------------------------
 
-    /** Debits minus credits on one account, in one currency, across every entry posted. */
-    #[Then('the marketplace books show :account at :amount :currency')]
-    public function theBooksShow(string $account, string $amount, string $currency): void
-    {
-        $net = $this->net($account, $currency);
+    // Each step below reads one account the way a person would say it. Money owed or
+    // earned sits on the credit side, so those steps expect the account to net to the
+    // amount negated; money owed to the business sits on the debit side.
 
-        if (!$net->isEqualTo(Money::of($amount, $currency))) {
-            throw new RuntimeException("Expected {$account} to net to {$currency} {$amount}, but it nets to {$net}.");
+    #[Then('the platform owes seller :seller :amount GBP')]
+    public function thePlatformOwesTheSeller(string $seller, string $amount): void
+    {
+        $this->assertNet("principal_creditor:{$seller}", Money::of($amount, 'GBP')->negated());
+    }
+
+    #[Then('seller :seller owes the platform :amount GBP')]
+    public function theSellerOwesThePlatform(string $seller, string $amount): void
+    {
+        $this->assertNet("principal_creditor:{$seller}", Money::of($amount, 'GBP'));
+    }
+
+    #[Then('the platform has earned :amount GBP commission from seller :seller')]
+    public function thePlatformHasEarnedCommission(string $amount, string $seller): void
+    {
+        $this->assertNet("commission_income:{$seller}", Money::of($amount, 'GBP')->negated());
+    }
+
+    #[Then('the platform owes :amount GBP of VAT')]
+    public function thePlatformOwesVat(string $amount): void
+    {
+        $this->assertNet('tax_liability:VAT', Money::of($amount, 'GBP')->negated());
+    }
+
+    #[Then('the platform is owed :amount GBP by the buyer')]
+    public function thePlatformIsOwedByTheBuyer(string $amount): void
+    {
+        $this->assertNet('accounts_receivable', Money::of($amount, 'GBP'));
+    }
+
+    #[Then(":amount GBP has been paid out of the account holding sellers' money")]
+    public function sellersMoneyHasBeenPaidOut(string $amount): void
+    {
+        $this->assertNet('held_money_bank:default', Money::of($amount, 'GBP')->negated());
+    }
+
+    #[Then(':amount GBP is booked as income to :account')]
+    public function incomeIsBookedTo(string $amount, string $account): void
+    {
+        $this->assertNet($account, Money::of($amount, 'GBP')->negated());
+    }
+
+    #[Then('the merchant is owed :amount GBP for it')]
+    public function theMerchantIsOwed(string $amount): void
+    {
+        $this->assertNet('accounts_receivable', Money::of($amount, 'GBP'));
+    }
+
+    #[Then('the merchant no longer owes any VAT')]
+    public function theMerchantOwesNoVat(): void
+    {
+        $this->assertNet('tax_liability:VAT', Money::zero('GBP'));
+    }
+
+    #[Then('the merchant has lost :amount GBP to bad debt')]
+    public function theMerchantHasLostToBadDebt(string $amount): void
+    {
+        $this->assertNet('bad_debt', Money::of($amount, 'GBP'));
+    }
+
+    #[Then("the merchant's refunds come to :amount :currency")]
+    public function theMerchantsRefundsComeTo(string $amount, string $currency): void
+    {
+        $this->assertNet('refunds', Money::of($amount, $currency));
+    }
+
+    /** Money the provider has collected for the merchant and not yet paid out. */
+    #[Then('the provider holds :amount :currency for the merchant')]
+    public function theProviderHolds(string $amount, string $currency): void
+    {
+        $this->assertNet('gateway_clearing:' . self::PROVIDER, Money::of($amount, $currency));
+    }
+
+    /** A gain is income, so it sits on the credit side; a loss is a cost on the debit side. */
+    #[Then('the difference of :amount GBP is booked to :account as a :result')]
+    public function theDifferenceIsBookedAs(string $amount, string $account, string $result): void
+    {
+        $difference = Money::of($amount, 'GBP');
+
+        $this->assertNet($account, match ($result) {
+            'gain' => $difference->negated(),
+            'loss' => $difference,
+            default => throw new RuntimeException("An exchange difference is a gain or a loss, not {$result}."),
+        });
+    }
+
+    /** Debits minus credits on one account, in one currency, across every entry posted. */
+    private function assertNet(string $account, Money $expected): void
+    {
+        $net = $this->net($account, $expected->getCurrency()->getCurrencyCode());
+
+        if (!$net->isEqualTo($expected)) {
+            throw new RuntimeException("Expected {$account} to net to {$expected}, but it nets to {$net}.");
         }
     }
 

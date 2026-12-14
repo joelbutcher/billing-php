@@ -6,7 +6,8 @@ use Behat\Behat\Context\Context;
 use Behat\Step\Given;
 use Behat\Step\Then;
 use Behat\Step\When;
-use Brick\DateTime\Instant;
+use Brick\DateTime\LocalDateTime;
+use Brick\DateTime\TimeZone;
 use Brick\Money\Money;
 use EventSauce\EventSourcing\EventSourcedAggregateRootRepository;
 use EventSauce\EventSourcing\InMemoryMessageRepository;
@@ -22,7 +23,7 @@ final class FeatureContext implements Context
 
     private ?Checkout $checkout = null;
 
-    #[Given('a checkout aggregate with id :id')]
+    #[Given('a new checkout :id')]
     public function aCheckoutAggregate(string $id): void
     {
         $this->id = CheckoutId::fromString($id);
@@ -30,18 +31,32 @@ final class FeatureContext implements Context
         $this->checkout = Checkout::begin($this->id);
     }
 
-    #[When('I capture :amount GBP at epoch second :second')]
-    public function iCapture(string $amount, string $second): void
+    #[When('the checkout captures :amount GBP on :date at :time UTC')]
+    public function theCheckoutCaptures(string $amount, string $date, string $time): void
+    {
+        $checkout = $this->checkout ?? throw new RuntimeException('The scenario has no checkout.');
+
+        $checkout->capture(
+            Money::of($amount, 'GBP'),
+            LocalDateTime::parse("{$date}T{$time}")->atTimeZone(TimeZone::utc())->getInstant(),
+        );
+    }
+
+    #[When('the checkout is saved')]
+    public function theCheckoutIsSaved(): void
     {
         $checkout = $this->checkout ?? throw new RuntimeException('The scenario has no checkout.');
         $repository = $this->repository ?? throw new RuntimeException('The scenario has no repository.');
 
-        $checkout->capture(Money::of($amount, 'GBP'), Instant::of((int) $second));
         $repository->persist($checkout);
     }
 
-    #[Then('the reconstituted checkout has captured :amount GBP')]
-    public function theReconstitutedCheckoutHasCaptured(string $amount): void
+    /**
+     * Loads the checkout fresh from its stored events, so the check proves the
+     * capture survived the save and the rebuild.
+     */
+    #[Then('loading the checkout again shows :amount GBP captured')]
+    public function loadingTheCheckoutAgainShows(string $amount): void
     {
         $id = $this->id ?? throw new RuntimeException('The scenario has no checkout id.');
         $repository = $this->repository ?? throw new RuntimeException('The scenario has no repository.');

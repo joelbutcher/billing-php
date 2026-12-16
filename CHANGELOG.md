@@ -11,7 +11,15 @@ upgrade note. From `v1.0.0` the package follows
 Each release's notes are written once, in its GitHub release, and added here automatically when the
 release is published.
 
-## [Unreleased](https://github.com/joelbutcher/billing-php/compare/v0.1.0...main)
+## [Unreleased](https://github.com/joelbutcher/billing-php/compare/v0.1.1...HEAD)
+
+## [v0.1.1](https://github.com/joelbutcher/billing-php/compare/v0.1.0...v0.1.1) - 2026-12-16
+
+### What's Changed
+
+* Point the docs to the beta Laravel adapter by @joelbutcher in https://github.com/joelbutcher/billing-php/pull/6
+
+**Full Changelog**: https://github.com/joelbutcher/billing-php/compare/v0.1.0...v0.1.1
 
 ## v0.1.0 - 2026-12-14
 

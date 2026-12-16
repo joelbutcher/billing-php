@@ -22,7 +22,7 @@ final readonly class WithdrawalRequest
     public function isSameAs(self $other): bool
     {
         return (
-            $other->amount->getCurrency()->isEqualTo($this->amount->getCurrency())
+            $other->amount->getCurrency()->getCurrencyCode() === $this->amount->getCurrency()->getCurrencyCode()
             && $other->amount->isEqualTo($this->amount)
             && $other->charge->equals($this->charge)
         );

@@ -97,7 +97,7 @@ final class CustomerBalancePolicy
             if (
                 $state === WithdrawalState::Failed
                 || !$request->charge->equals($charge)
-                || !$request->amount->getCurrency()->isEqualTo($currency)
+                || $request->amount->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()
             ) {
                 continue;
             }

@@ -90,7 +90,7 @@ final class RemittanceTransactionFactory
             throw new InvalidArgumentException("A payment to a principal must be positive; got {$paid}.");
         }
 
-        if (!$passedThroughTax->getCurrency()->isEqualTo($paid->getCurrency())) {
+        if ($passedThroughTax->getCurrency()->getCurrencyCode() !== $paid->getCurrency()->getCurrencyCode()) {
             throw new InvalidArgumentException(
                 'The tax in a payment to a principal must be in the payment\'s currency.',
             );

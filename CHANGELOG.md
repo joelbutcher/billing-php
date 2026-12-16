@@ -11,7 +11,15 @@ upgrade note. From `v1.0.0` the package follows
 Each release's notes are written once, in its GitHub release, and added here automatically when the
 release is published.
 
-## [Unreleased](https://github.com/joelbutcher/billing-php/compare/v0.1.1...HEAD)
+## [Unreleased](https://github.com/joelbutcher/billing-php/compare/v0.1.2...HEAD)
+
+## [v0.1.2](https://github.com/joelbutcher/billing-php/compare/v0.1.1...v0.1.2) - 2026-12-16
+
+### What's Changed
+
+* Fix withdrawals and remittances on brick/money 0.10 by @joelbutcher in https://github.com/joelbutcher/billing-php/pull/7
+
+**Full Changelog**: https://github.com/joelbutcher/billing-php/compare/v0.1.1...v0.1.2
 
 ## [v0.1.1](https://github.com/joelbutcher/billing-php/compare/v0.1.0...v0.1.1) - 2026-12-16
 

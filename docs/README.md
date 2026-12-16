@@ -45,7 +45,7 @@
   webhooks.
 - [Extending](extending.md): your own sagas, gateway adapters, charts of accounts and posting policies.
 - [Testing](testing.md): the shipped fakes and the aggregate scenario DSL.
-- [Laravel](laravel.md): wiring the core into Laravel until the adapter package exists.
+- [Laravel](laravel.md): the Laravel adapter, and wiring the core into Laravel yourself.
 
 ## Reference
 

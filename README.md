@@ -235,10 +235,10 @@ worked entries.
 
 ## Laravel
 
-A Laravel adapter, `joelbutcher/billing-laravel`, is planned as a separate package. It is
-**not available yet**, and this package will never contain framework code.
-[docs/laravel.md](docs/laravel.md) shows how to wire the core into a Laravel application yourself in
-the meantime.
+[`joelbutcher/billing-laravel`](https://github.com/joelbutcher/billing-laravel) is the Laravel adapter, now in beta: a
+separate package that implements the ports this one leaves to you. This package will never contain
+framework code. [docs/laravel.md](docs/laravel.md) covers what the adapter provides, and how to wire the
+core into a Laravel application yourself if you would rather not use it.
 
 ## Documentation
 
@@ -252,7 +252,7 @@ the meantime.
 | [Integration](docs/integration.md) | Every port, the saga runner, facts, effects and webhooks |
 | [Extending](docs/extending.md) | Your own sagas, gateways, charts and posting policies |
 | [Testing](docs/testing.md) | The shipped fakes and the aggregate scenario DSL |
-| [Laravel](docs/laravel.md) | Wiring the core into Laravel until the adapter exists |
+| [Laravel](docs/laravel.md) | The Laravel adapter, and wiring the core into Laravel yourself |
 | Reference | [Event names](docs/reference/event-names.md) · [Class names](docs/reference/class-names.md) · [Transaction types](docs/reference/transaction-types.md) · [Sagas](docs/reference/sagas.md) · [Stability](docs/stability.md) |
 | [Examples](examples/README.md) | Runnable scripts, each run by the test suite |
 | [Changelog](CHANGELOG.md) | What changed in each release |

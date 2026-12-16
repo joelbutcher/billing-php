@@ -1,23 +1,25 @@
 # Laravel
 
-## Status
+## The adapter
 
-A Laravel adapter, `joelbutcher/billing-laravel`, is **planned but not available**. There is no
-release date. This package will stay framework-free: Laravel code will live in the adapter, never here.
+[`joelbutcher/billing-laravel`](https://github.com/joelbutcher/billing-laravel) is the Laravel adapter for
+this package. It is in beta, and each `0.N` release works with `joelbutcher/billing` `^0.N`. This package
+stays framework-free: Laravel code lives in the adapter, never here.
 
-Until the adapter exists, you wire the core into your Laravel application yourself. This page is a
-compact guide to doing that. It covers only what is specific to Laravel; the contracts themselves are
-explained in [integration.md](integration.md), and you should read that first.
-
-### What the adapter is expected to cover
-
-This describes intent, not a commitment:
+It provides:
 
 - migrations for the event store, saga state, the effect outbox, deadlines and idempotency keys;
 - database-backed `ProcessStateStore`, `DeadlineScheduler` and `IdempotencyGuard`;
 - a queued process runner and effect applier;
 - a service provider that binds the ports, with saga windows read from config;
+- read models and webhook ingestion;
 - test helpers for Laravel applications.
+
+Its [README](https://github.com/joelbutcher/billing-laravel#readme) covers installing and configuring it.
+
+The rest of this page is for wiring the core into a Laravel application **yourself**, without the adapter.
+It covers only what is specific to Laravel; the contracts themselves are explained in
+[integration.md](integration.md), and you should read that first.
 
 ---
 

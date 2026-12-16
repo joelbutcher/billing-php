@@ -431,9 +431,9 @@ package may not fit.
 
 ## Laravel
 
-A Laravel adapter, `joelbutcher/billing-laravel`, is planned as a separate package. It is not
-available yet and no release date is promised. This package will stay framework-free.
-[laravel.md](laravel.md) shows how to wire the core into Laravel yourself in the meantime.
+The Laravel adapter, [`joelbutcher/billing-laravel`](https://github.com/joelbutcher/billing-laravel), is a
+separate package in beta, with its own releases. Each `0.N` release of it works with `^0.N` of this package; patch
+releases of the two are independent. This package will stay framework-free. See [laravel.md](laravel.md).
 
 ## Supported PHP versions
 

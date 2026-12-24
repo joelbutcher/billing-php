@@ -14,12 +14,10 @@ use EventSauce\EventSourcing\Message;
 use EventSauce\EventSourcing\Serialization\ConstructingMessageSerializer;
 use JoelButcher\Billing\Core\Shared\EventNames;
 use JoelButcher\Billing\Core\Shared\PayloadValues;
-use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(AggregateRootIdentifier::class)]
 #[CoversClass(EventNames::class)]
 #[CoversClass(PayloadValues::class)]
 final class EventSauceIntegrationTest extends TestCase

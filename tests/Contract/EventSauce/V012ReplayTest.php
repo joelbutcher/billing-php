@@ -262,9 +262,11 @@ final class V012ReplayTest extends TestCase
         $lines = [];
 
         foreach (Str\split(File\read(self::FIXTURES . $file . '.jsonl'), "\n") as $line) {
-            if ($line !== '') {
-                $lines[] = $line;
+            if ($line === '') {
+                continue;
             }
+
+            $lines[] = $line;
         }
 
         return $lines;

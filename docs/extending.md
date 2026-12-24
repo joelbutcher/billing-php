@@ -582,7 +582,7 @@ TransactionTypeNames::register(new LenderIncentive());
 ```
 
 Billing's own types need no call. Composer's autoloader runs `bootstrap/ledger.php`, which registers
-them with the ledger's `TransactionTypeRegistry` as one package, `BillingTransactionTypes`, together with
+them, the first time anything loads the ledger's `TransactionTypeRegistry`, as one package, `BillingTransactionTypes`, together with
 the four retired names and `BillingTransactionCodec`, the codec that stores billing's facts. A type you
 pass to `TransactionTypeNames::register()` joins the same registry as an application type and is stored
 through the same codec.

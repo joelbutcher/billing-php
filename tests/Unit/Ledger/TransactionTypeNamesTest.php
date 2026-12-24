@@ -32,6 +32,7 @@ use JoelButcher\Billing\Core\Ledger\BillingTransactionCodec;
 use JoelButcher\Billing\Core\Ledger\BillingTransactionTypes;
 use JoelButcher\Billing\Core\Ledger\TransactionTypeNames;
 use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\ChargeOrCredit;
+use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\PriceMatchCredit;
 use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\ResetsTransactionTypes;
 use JoelButcher\Ledger\Contracts\AccountPair;
 use JoelButcher\Ledger\Contracts\Direction;
@@ -250,6 +251,28 @@ final class TransactionTypeNamesTest extends TestCase
         );
 
         TransactionTypeNames::of(new ChargeOrCredit());
+    }
+
+    #[Test]
+    public function aTypeYouRegisterCannotBothRecordAndReverseASupply(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('implements both RecordsSupply and ReversesSupply');
+
+        TransactionTypeNames::register(new ChargeOrCredit());
+    }
+
+    /**
+     * Only a type carrying both markers is refused: one that only adds to a supply,
+     * or only undoes part of one, is an ordinary taxable type.
+     */
+    #[Test]
+    public function aTypeThatOnlyRecordsOrOnlyReversesASupplyIsAccepted(): void
+    {
+        $names = TransactionTypeNames::of(new AdditionalCharge())->extend(new PriceMatchCredit());
+
+        self::assertInstanceOf(AdditionalCharge::class, $names->named('additional_charge'));
+        self::assertInstanceOf(PriceMatchCredit::class, $names->named('x_price_match_credit'));
     }
 
     #[Test]

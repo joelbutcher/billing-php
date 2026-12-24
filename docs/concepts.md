@@ -82,7 +82,7 @@ the ninth, Process, holds the sagas that coordinate the other eight.
 | Refunds | `Refund` | One reversal of a charge, from request to payout. | [refunds](guides/refunds.md) |
 | Allocation | `Allocation` | Which funding paid which obligation. | [allocation](guides/allocation.md) |
 | CustomerBalance | `CustomerBalance` | Stored credit the customer can spend. | [customer balance](guides/customer-balance.md) |
-| Ledger | `Ledger` | The double-entry journal. | [ledger](guides/ledger.md) |
+| Ledger | `Ledger` (from `joelbutcher/ledger`), `AgencyPlacement`, `PrincipalTerms` | The double-entry journal, and billing's charts, posting rules and agency bookings on top of it. | [ledger](guides/ledger.md) |
 | Financing | `LenderAdvance`, `LenderStatement` | Money a third-party lender paid for one or more orders, and what goes back to it; a lender's statement checked against those facts. | [lender finance](guides/financing.md) |
 | Settlement | `Settlement` | A provider payout report reconciled against known transactions. | [settlement](guides/settlement.md) |
 | Process | *(nine sagas)* | The flows that span the contexts above. | [process managers](guides/process-managers.md) |
@@ -445,4 +445,6 @@ sign.
 
 Entries are never edited. A wrong entry is corrected with a reversing entry
 (`JournalEntry::reversedAs()`), and once a period is closed the ledger refuses anything dated inside
-it. The [ledger guide](guides/ledger.md) covers charts of accounts, posting policies, tax and periods.
+it. These rules belong to [`joelbutcher/ledger`](https://github.com/joelbutcher/ledger-php), the package
+billing's journal is built on. The [ledger guide](guides/ledger.md) covers what billing adds: charts of
+accounts, posting policies, tax and agency.

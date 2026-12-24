@@ -4,8 +4,12 @@ The ledger is a double-entry journal. Every money fact in the package can be tur
 entry, and every entry must balance in each currency or it is refused. Nothing is ever edited: a mistake
 is corrected with a reversing entry.
 
-The aggregate is `Infra\Ledger\Ledger`, and the interface is
-`Contracts\Ledger\LedgerAggregateRoot`. Every rule on this
+The journal itself comes from [`joelbutcher/ledger`](https://github.com/joelbutcher/ledger-php), a
+separate package billing builds on. The aggregate is `JoelButcher\Ledger\Infra\Ledger`, the interface
+is `JoelButcher\Ledger\Contracts\LedgerAggregateRoot`, and the
+[ledger's guide](https://github.com/joelbutcher/ledger-php/blob/main/docs/guide.md) covers entries, periods, reversals and storage in general terms. This
+page covers what billing adds on top: its transactions and transaction types, charts, posting and
+placement policies, tax and agency. Every rule on this
 page also has a worked scenario in [`features/ledger.feature`](../../features/ledger.feature) (plain-English scenarios, written in Gherkin and run by the test suite with Behat).
 
 - [How it fits together](#how-it-fits-together)
@@ -52,15 +56,15 @@ There are two kinds of posting:
 ## Opening a ledger and posting
 
 ```php
-use JoelButcher\Billing\Contracts\Ledger\JournalSource;
-use JoelButcher\Billing\Contracts\Ledger\LedgerId;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Payments\PaymentId;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\DefaultPlacementPolicy;
 use JoelButcher\Billing\Core\Ledger\PostingPolicies;
 use JoelButcher\Billing\Core\Payments\PaymentTransactionFactory;
-use JoelButcher\Billing\Infra\Ledger\Ledger;
+use JoelButcher\Ledger\Contracts\JournalSource;
+use JoelButcher\Ledger\Contracts\LedgerId;
+use JoelButcher\Ledger\Contracts\TransactionId;
+use JoelButcher\Ledger\Infra\Ledger;
 
 $ledger = Ledger::open(LedgerId::fromString('ledger-main'));
 $chart = new DefaultChartOfAccounts();
@@ -116,8 +120,8 @@ account code later with a different `AccountType`.
 ## Journal entries
 
 ```php
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
-use JoelButcher\Billing\Contracts\Ledger\JournalLine;
+use JoelButcher\Ledger\Contracts\JournalEntry;
+use JoelButcher\Ledger\Contracts\JournalLine;
 use Psl\Collection\Vector;
 
 $entry = JournalEntry::of($source, $occurredAt, new Vector([
@@ -132,20 +136,25 @@ $entry = JournalEntry::of($source, $occurredAt, new Vector([
 - A source is either `JournalSource::fromTransaction(TransactionId)` (use it only through
   `recordTransaction()`) or `JournalSource::fromEvent(string $reference)` (use it with `recordEntry()`).
 
+These rules belong to the ledger package; its
+[guide § Journal entries](https://github.com/joelbutcher/ledger-php/blob/main/docs/guide.md#journal-entries) has the details.
+
 You rarely build entries by hand. The policies below do it for you. Hand-built entries are for facts the
 core has no policy for, such as releasing deferred revenue.
 
 ## Transactions
 
-A `Contracts\Ledger\Transaction` is one money movement:
+A `Contracts\Ledger\Transaction` is one money movement. It is billing's implementation of the ledger's
+`Transaction` interface, and carries what billing needs on top of it: the provider's `ExternalRef` and a
+per-code tax breakdown.
 
 ```php
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Payout;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\Provenance;
 
 $payout = new Transaction(
     id: TransactionId::fromString('txn-po-1'),
@@ -161,6 +170,8 @@ $payout = new Transaction(
 - **The type is an object**, a class under `Contracts\Ledger\TransactionTypes` such as `Charge`,
   `Refund` or `Payout`. Each type declares the two accounts it moves money between and which way. See
   [reference/transaction-types.md](../reference/transaction-types.md) for all of them.
+- **Provenance is the ledger's open value object.** Billing's kinds are the `ProvenanceType` cases, but
+  `$provenance->type` holds the stored string. Compare with `$provenance->is(ProvenanceType::Settlement)`.
 - **The `ExternalRef`'s provider decides the dimensioned accounts.** A charge through `acme` posts to
   `gateway_clearing:acme`, a fee to `gateway_fees:acme`, and so on.
 - **Only a type that records or reverses a supply can carry tax.** `Refund`, `RefundToBalance`,
@@ -513,8 +524,8 @@ Closing a period signs the books off. After `closePeriod()`, the ledger refuses 
 the close, so the figures the period closed with can always be reproduced.
 
 ```php
-use JoelButcher\Billing\Contracts\Ledger\AccountingPeriod;
-use JoelButcher\Billing\Contracts\Ledger\ClosedAccountingPeriod;
+use JoelButcher\Ledger\Contracts\AccountingPeriod;
+use JoelButcher\Ledger\Contracts\ClosedAccountingPeriod;
 
 $ledger->closePeriod(new AccountingPeriod('2026-01', Instant::of(1_769_904_000)));   // 2026-02-01T00:00Z
 
@@ -530,6 +541,8 @@ $ledger->recordEntry($source, $lateEntry)->match(
 - Closes only move forward. Closing at or before the current close throws.
 - Closing a period does not stop the ledger. Entries dated after the close are accepted as normal.
 
+See the [ledger's guide § Accounting periods](https://github.com/joelbutcher/ledger-php/blob/main/docs/guide.md#accounting-periods) for the details.
+
 ## Correcting a mistake
 
 Entries are never amended. Post the mirror image instead:
@@ -541,7 +554,10 @@ $ledger->recordEntry($reversal->source, $reversal);
 ```
 
 `reversedAs()` swaps every line's side and gives the reversal its own source (passing the original
-source throws). The reversal is dated like any other entry, so a closed period refuses it too.
+source throws). The reversal is dated like any other entry, so a closed period refuses it too. It also
+names the entry it reverses, and a reversal posted from billing v0.2.0 stores that name under a
+`reverses` key; reversals stored earlier read back without it. See the
+[ledger's guide § Correcting a mistake](https://github.com/joelbutcher/ledger-php/blob/main/docs/guide.md#correcting-a-mistake).
 
 ## Agency
 
@@ -1006,7 +1022,9 @@ In each case the entry comes from your posting policy: `$policies->post($transac
 | `billing.ledger.journal_entry_posted` | `JournalEntryPosted` | `recordTransaction()` or `recordEntry()` succeeds |
 | `billing.ledger.accounting_period_closed` | `AccountingPeriodClosed` | `closePeriod()` |
 
-Event classes live in `Core\Ledger\Events`.
+The event classes come from the ledger package, in `JoelButcher\Ledger\Core\Events`. The ledger names
+them under the prefix billing gives it, `BillingClassNames::PREFIX`, so they keep the names billing has
+always stored. `BillingClassNames::inflector()` already includes them.
 
 ## What it refuses
 
@@ -1016,11 +1034,13 @@ Event classes live in `Core\Ledger\Events`.
 | Lines that do not balance per currency, or no lines | `UnbalancedJournalEntry` from `JournalEntry::of()` |
 | A zero or negative journal line, or a zero or negative transaction | `InvalidArgumentException` |
 | Taxes on a type that does not reverse a supply, or tax larger than the amount | `InvalidArgumentException` from `Transaction` |
-| A second entry for a source already recorded | `LogicException` |
+| A second entry for a source already recorded | `SourceAlreadyPosted`, a `LogicException` that carries the source |
 | A transaction whose entry does not match it (other source, time, currency or amount) | `LogicException` |
 | A transaction-backed source passed to `recordEntry()` | `LogicException`: use `recordTransaction()` |
 | An account code seen again with a different `AccountType` | `LogicException` |
-| A transaction type that is not registered, or a `PrincipalRemittance` or `PrincipalTaxRemittance` on a chart with no principal account | `UnsupportedTransactionType` |
+| A transaction type that is not registered, or one of the four retired types (see [transaction types](../reference/transaction-types.md#retired-wire-names)) | `JoelButcher\Ledger\Contracts\UnsupportedTransactionType` |
+| A `PrincipalRemittance` or `PrincipalTaxRemittance` on a chart with no principal account | `UnsupportedTransactionType`, billing's subclass of the ledger's |
+| Text that is not valid UTF-8, or an amount that would not read back at its currency's standard scale | `InvalidArgumentException` from the ledger |
 | A principal-terms change that is out of order, or leaves a code settled as it already is | `DomainException` |
 | A payout or remittance in a currency your `BankPerCurrency` does not route | `UnroutablePayout` |
 | A period close that does not move forward | `LogicException` |

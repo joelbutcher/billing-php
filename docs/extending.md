@@ -409,11 +409,11 @@ regime's segregation, calculation, reconciliation or timing rules are built in. 
 To map roles onto your own codes, implement the interface:
 
 ```php
-use JoelButcher\Billing\Contracts\Ledger\AccountReference;
-use JoelButcher\Billing\Contracts\Ledger\AccountType;
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
 use JoelButcher\Billing\Contracts\Shared\Provider;
-use JoelButcher\Billing\Core\Ledger\AccountCode;
+use JoelButcher\Ledger\Contracts\AccountReference;
+use JoelButcher\Ledger\Contracts\AccountType;
+use JoelButcher\Ledger\Core\AccountCode;
 
 final readonly class NominalCodeChart implements ChartOfAccounts
 {
@@ -469,11 +469,11 @@ interface PostingPolicy
 
 ```php
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
-use JoelButcher\Billing\Contracts\Ledger\JournalLine;
-use JoelButcher\Billing\Contracts\Ledger\JournalSource;
 use JoelButcher\Billing\Contracts\Ledger\PostingPolicy;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
+use JoelButcher\Ledger\Contracts\JournalEntry;
+use JoelButcher\Ledger\Contracts\JournalLine;
+use JoelButcher\Ledger\Contracts\JournalSource;
 use Psl\Collection\Vector;
 
 final readonly class FeesToBankPostingPolicy implements PostingPolicy
@@ -544,10 +544,10 @@ A type is a small stateless class that declares the two accounts it moves money 
 must start with `x_`:
 
 ```php
-use JoelButcher\Billing\Contracts\Ledger\AccountPair;
-use JoelButcher\Billing\Contracts\Ledger\Direction;
 use JoelButcher\Billing\Contracts\Ledger\PostingContext;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
+use JoelButcher\Ledger\Contracts\AccountPair;
+use JoelButcher\Ledger\Contracts\Direction;
 
 /** Part of a lender's advance handed back with the sale standing, booked against revenue. */
 final readonly class LenderIncentive implements TransactionType
@@ -580,6 +580,12 @@ use JoelButcher\Billing\Core\Ledger\TransactionTypeNames;
 
 TransactionTypeNames::register(new LenderIncentive());
 ```
+
+Billing's own types need no call. Composer's autoloader runs `bootstrap/ledger.php`, which registers
+them with the ledger's `TransactionTypeRegistry` as one package, `BillingTransactionTypes`, together with
+the four retired names and `BillingTransactionCodec`, the codec that stores billing's facts. A type you
+pass to `TransactionTypeNames::register()` joins the same registry as an application type and is stored
+through the same codec.
 
 Then build a `Transaction` of it, post it and record it like any other:
 
@@ -658,10 +664,10 @@ entry (receivable, net, tax per code) against whatever recognition account you g
 ```php
 use Brick\DateTime\Instant;
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
-use JoelButcher\Billing\Contracts\Ledger\JournalSource;
 use JoelButcher\Billing\Contracts\Ledger\PlacementPolicy;
 use JoelButcher\Billing\Contracts\Ordering\OrderTotals;
 use JoelButcher\Billing\Core\Ledger\PlacementEntry;
+use JoelButcher\Ledger\Contracts\JournalSource;
 use Superscript\Monads\Option\Option;
 
 final readonly class CategoryRevenuePlacementPolicy implements PlacementPolicy
@@ -699,7 +705,6 @@ money facts become core commands. Implement `GatewayEventTranslator` for it:
 
 ```php
 use Brick\Money\Money;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ports\Gateway\GatewayEventTranslator;
 use JoelButcher\Billing\Contracts\Ports\Gateway\RawGatewayEvent;
 use JoelButcher\Billing\Contracts\Ports\IdGenerator;
@@ -709,6 +714,7 @@ use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\IdempotencyKey;
 use JoelButcher\Billing\Core\Financing\Command\FundLenderAdvance;
 use JoelButcher\Billing\Core\Financing\Command\RecordLenderCommission;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 final readonly class AcmeLenderTranslator implements GatewayEventTranslator
 {

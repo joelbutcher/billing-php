@@ -136,7 +136,9 @@ The package has four shipped namespaces, in a strict dependency order:
 
 The allowlist is short: PHP itself, `Brick\DateTime`, `Brick\Math`, `Brick\Money`,
 `EventSauce\EventSourcing`, `Psl`, `Psr` and `Superscript\Monads`. There is no HTTP client, ORM,
-container or logger, so a framework dependency cannot creep in one import at a time.
+container or logger, so a framework dependency cannot creep in one import at a time. Each layer may
+also import the matching layer of `joelbutcher/ledger`, and the ones below it: `Contracts` may import
+`JoelButcher\Ledger\Contracts`, `Core` also `JoelButcher\Ledger\Core`, and so on.
 
 `composer test:guard` enforces this with `mago guard --perimeter`, configured in `mago.toml`. The
 `layering` list there is ordered. A namespace may depend on those declared before it and never on those
@@ -219,7 +221,8 @@ duplicated class or a duplicated name. A new aggregate root also needs its id ty
 `StoredClassNameRegistrationTest` fails until both are done.
 
 **Register new transaction types.** A new `TransactionType` must be added to
-`TransactionTypeNames::default()` and pinned in `TransactionTypeWireNamesTest`. Encode every Brick
+`BillingTransactionTypes::shipped()`, the package `TransactionTypeNames::default()` holds, and pinned in
+`TransactionTypeWireNamesTest`. Encode every Brick
 value in a payload through `PayloadValues`.
 
 **Ship a saga only to keep facts consistent.** Add a process manager only when, without it, the core's own

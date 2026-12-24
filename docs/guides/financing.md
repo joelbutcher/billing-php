@@ -69,12 +69,12 @@ should pay them, and the lender's own reference:
 ```php
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Financing\Command\FundLenderAdvance;
 use JoelButcher\Billing\Infra\Financing\LenderAdvance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Collection\Vector;
 
 $lender = Provider::fromString('acme_lender');
@@ -182,11 +182,11 @@ names, and persists it, as for any webhook (see
 cooling-off window:
 
 ```php
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Process\AddressedCommand;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Core\Financing\Command\RefundAdvanceToLender;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 public function onWithdrawal(LenderEvent $event): ?AddressedCommand
 {
@@ -394,11 +394,11 @@ use JoelButcher\Billing\Contracts\Financing\LenderStatementFacts;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementLine;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementReport;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Financing\Command\IngestLenderStatement;
 use JoelButcher\Billing\Infra\Financing\LenderStatement;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 $lender = Provider::fromString('acme_lender');
 

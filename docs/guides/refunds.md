@@ -23,10 +23,10 @@ outcome, so it comes back as a value rather than an exception.
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Ports\Gateway\RefundReason;
 use JoelButcher\Billing\Contracts\Refunds\ChargeRefundability;
-use JoelButcher\Billing\Contracts\Refunds\RefundedCharge;
 use JoelButcher\Billing\Contracts\Refunds\RefundId;
 use JoelButcher\Billing\Contracts\Refunds\RefundRejection;
 use JoelButcher\Billing\Contracts\Refunds\RefundRoute;
+use JoelButcher\Billing\Contracts\Refunds\RefundedCharge;
 use JoelButcher\Billing\Core\Refunds\Command\RequestRefund;
 use JoelButcher\Billing\Infra\Refunds\Refund;
 
@@ -118,7 +118,7 @@ A `GatewayAck` means the provider took the instruction. It is not the money. Whe
 reports the outcome, name the provider's refund reference it carries:
 
 ```php
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 $refund->succeedFromGateway($providerRef, TransactionId::fromString($ids->ulid()), $occurredAt);
 // or

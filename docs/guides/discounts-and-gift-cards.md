@@ -312,9 +312,9 @@ of the customer-balance liability and into an income account of your choosing:
 
 ```php
 use Brick\Money\Money;
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
-use JoelButcher\Billing\Contracts\Ledger\JournalLine;
-use JoelButcher\Billing\Contracts\Ledger\JournalSource;
+use JoelButcher\Ledger\Contracts\JournalEntry;
+use JoelButcher\Ledger\Contracts\JournalLine;
+use JoelButcher\Ledger\Contracts\JournalSource;
 use Psl\Collection\Vector;
 
 $source = JournalSource::fromEvent('gift_card.expired:card-1');

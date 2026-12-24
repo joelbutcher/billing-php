@@ -12,7 +12,8 @@
         "gosuperscript/monads": "^1.3",
         "php-standard-library/php-standard-library": "^6.0",
         "psr/clock": "^1.0",
-        "psr/event-dispatcher": "^1.0"
+        "psr/event-dispatcher": "^1.0",
+        "joelbutcher/ledger": "@dev"
     },
     "require-dev": {
         "behat/behat": "^3.29",
@@ -31,6 +32,15 @@
         "illuminate/database": "^12 || ^13",
         "illuminate/support": "^12 || ^13"
     },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../ledger-php",
+            "options": {
+                "symlink": true
+            }
+        }
+    ],
     "autoload": {
         "psr-4": {
             "JoelButcher\\Billing\\": "src/"

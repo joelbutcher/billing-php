@@ -6,16 +6,13 @@ namespace JoelButcher\Billing\Tests\Unit\Settlement;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Fee;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\FeeReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Payout;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PayoutReversal;
-use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
 use JoelButcher\Billing\Contracts\Settlement\ReconciliationFacts;
 use JoelButcher\Billing\Contracts\Settlement\SettlementDiscrepancy;
 use JoelButcher\Billing\Contracts\Settlement\SettlementDiscrepancyKind;
@@ -29,6 +26,9 @@ use JoelButcher\Billing\Core\Settlement\SettlementReconciliation;
 use JoelButcher\Billing\Core\Settlement\SettlementReconciliationResult;
 use JoelButcher\Billing\Testing\InMemory\SequentialIdGenerator;
 use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\RegistryOnlyType;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
+use JoelButcher\Ledger\Contracts\UnsupportedTransactionType;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -183,7 +183,7 @@ final class SettlementReconciliationTest extends TestCase
         self::assertInstanceOf(Fee::class, $fee->type);
         self::assertTrue($fee->money->isEqualTo($this->gbp('3.00')));
         self::assertTrue($fee->externalRef->equals($this->charge('ch_1')));
-        self::assertSame(ProvenanceType::Settlement, $fee->provenance->type);
+        self::assertSame(ProvenanceType::Settlement->value, $fee->provenance->type);
         self::assertSame('settle-1', $fee->provenance->reference);
         self::assertTrue($fee->occurredAt->isEqualTo(Instant::of(self::SETTLED_AT)));
 
@@ -191,7 +191,7 @@ final class SettlementReconciliationTest extends TestCase
         self::assertInstanceOf(Payout::class, $payout->type);
         self::assertTrue($payout->money->isEqualTo($this->gbp('97.00')));
         self::assertTrue($payout->externalRef->equals($this->payoutRef()));
-        self::assertSame(ProvenanceType::Settlement, $payout->provenance->type);
+        self::assertSame(ProvenanceType::Settlement->value, $payout->provenance->type);
         self::assertSame('settle-1', $payout->provenance->reference);
         self::assertTrue($payout->occurredAt->isEqualTo(Instant::of(self::SETTLED_AT)));
     }
@@ -483,7 +483,7 @@ final class SettlementReconciliationTest extends TestCase
         self::assertInstanceOf(PayoutReversal::class, $payout->type);
         self::assertTrue($payout->money->isEqualTo($this->gbp('48.50')));
         self::assertTrue($payout->externalRef->equals($this->payoutRef()));
-        self::assertSame(ProvenanceType::Settlement, $payout->provenance->type);
+        self::assertSame(ProvenanceType::Settlement->value, $payout->provenance->type);
         self::assertSame('settle-1', $payout->provenance->reference);
         self::assertTrue($payout->occurredAt->isEqualTo(Instant::of(self::SETTLED_AT)));
         self::assertTrue($result->isReconciled());
@@ -504,7 +504,7 @@ final class SettlementReconciliationTest extends TestCase
         self::assertInstanceOf(FeeReversal::class, $fee->type);
         self::assertTrue($fee->money->isEqualTo($this->gbp('1.50')));
         self::assertTrue($fee->externalRef->equals($this->refundRef('re_1')));
-        self::assertSame(ProvenanceType::Settlement, $fee->provenance->type);
+        self::assertSame(ProvenanceType::Settlement->value, $fee->provenance->type);
         self::assertSame('settle-1', $fee->provenance->reference);
         self::assertTrue($fee->occurredAt->isEqualTo(Instant::of(self::SETTLED_AT)));
     }

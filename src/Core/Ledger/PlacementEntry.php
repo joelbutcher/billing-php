@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Core\Ledger;
 
 use Brick\DateTime\Instant;
-use JoelButcher\Billing\Contracts\Ledger\AccountReference;
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
-use JoelButcher\Billing\Contracts\Ledger\JournalLine;
-use JoelButcher\Billing\Contracts\Ledger\JournalSource;
 use JoelButcher\Billing\Contracts\Ordering\OrderTotals;
+use JoelButcher\Ledger\Contracts\AccountReference;
+use JoelButcher\Ledger\Contracts\JournalEntry;
+use JoelButcher\Ledger\Contracts\JournalLine;
+use JoelButcher\Ledger\Contracts\JournalSource;
 use Psl\Collection\Vector;
 use Superscript\Monads\Option\Option;
 

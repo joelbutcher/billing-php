@@ -34,7 +34,7 @@ final class LenderStatementNetRecorded implements SerializablePayload
             );
         }
 
-        if ($transaction->provenance->type !== ProvenanceType::LenderStatement) {
+        if (!$transaction->provenance->is(ProvenanceType::LenderStatement)) {
             throw new InvalidArgumentException('A lender statement net event must carry lender statement provenance.');
         }
     }

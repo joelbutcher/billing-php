@@ -12,7 +12,6 @@ use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementLine;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementReport;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdvanceClawback;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Commission;
@@ -20,6 +19,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\CommissionClawback;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderAdvance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToLender;
 use JoelButcher\Billing\Core\Ledger\LenderStatementNet;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Iter;
 use Psl\Vec;
 

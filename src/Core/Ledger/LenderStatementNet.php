@@ -9,11 +9,11 @@ use Brick\Money\Money;
 use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementReport;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Superscript\Monads\Option\Option;
 
 use function Superscript\Monads\Option\None;

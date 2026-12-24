@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Shared;
 
+use JoelButcher\Ledger\Contracts\Shared\Identifier;
+
 /**
  * The tenant a message belongs to.
  *

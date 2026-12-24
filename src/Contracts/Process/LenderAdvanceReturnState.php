@@ -6,7 +6,7 @@ namespace JoelButcher\Billing\Contracts\Process;
 
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Iter;
 use Psl\Vec;
 use Superscript\Monads\Option\Option;

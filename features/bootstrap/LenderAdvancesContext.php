@@ -19,7 +19,6 @@ use JoelButcher\Billing\Contracts\Financing\LenderStatementLine;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementReport;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
@@ -39,6 +38,7 @@ use JoelButcher\Billing\Core\Ledger\LenderStatementNet;
 use JoelButcher\Billing\Core\Ledger\SingleBank;
 use JoelButcher\Billing\Infra\Financing\LenderAdvance;
 use JoelButcher\Billing\Infra\Financing\LenderStatement;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Assert;
 use Psl\Collection\Vector;
 use Psl\Dict;
@@ -274,7 +274,7 @@ final class LenderAdvancesContext implements Context
         Assert::assertNotEmpty($this->transactions());
 
         foreach ($this->transactions() as $transaction) {
-            Assert::assertSame(ProvenanceType::LenderAdvance, $transaction->provenance->type);
+            Assert::assertSame(ProvenanceType::LenderAdvance->value, $transaction->provenance->type);
             Assert::assertSame(self::ADVANCE, $transaction->provenance->reference);
         }
     }
@@ -505,7 +505,7 @@ final class LenderAdvancesContext implements Context
     {
         $net = $this->ingestedStatement()->recordedTransaction()->expect('The statement recorded no transaction.');
 
-        Assert::assertSame(ProvenanceType::LenderStatement, $net->provenance->type);
+        Assert::assertSame(ProvenanceType::LenderStatement->value, $net->provenance->type);
         Assert::assertSame($this->ingestedStatement()->aggregateRootId()->value, $net->provenance->reference);
     }
 

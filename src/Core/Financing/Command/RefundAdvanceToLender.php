@@ -7,9 +7,9 @@ namespace JoelButcher\Billing\Core\Financing\Command;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Records that `$gross` of what an advance paid for was undone and goes back to the

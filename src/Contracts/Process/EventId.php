@@ -6,7 +6,7 @@ namespace JoelButcher\Billing\Contracts\Process;
 
 use EventSauce\EventSourcing\Header;
 use EventSauce\EventSourcing\Message;
-use JoelButcher\Billing\Contracts\Shared\Identifier;
+use JoelButcher\Ledger\Contracts\Shared\Identifier;
 use LogicException;
 
 /**

@@ -6,11 +6,11 @@ namespace JoelButcher\Billing\Core\Financing;
 
 use Brick\Money\Money;
 use DomainException;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Collection\VectorInterface;
 use Psl\Iter;
 use Psl\Str;

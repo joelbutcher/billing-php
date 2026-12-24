@@ -8,7 +8,6 @@ use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToBalance;
@@ -18,6 +17,7 @@ use JoelButcher\Billing\Contracts\Refunds\RefundId;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Refunds\RefundTransactionFactory;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -96,7 +96,7 @@ final class RefundTransactionFactoryTest extends TestCase
             Instant::of(1_750_000_000),
         );
 
-        self::assertSame(ProvenanceType::Refund, $transaction->provenance->type);
+        self::assertSame(ProvenanceType::Refund->value, $transaction->provenance->type);
         self::assertSame('refund-99', $transaction->provenance->reference);
     }
 
@@ -132,7 +132,7 @@ final class RefundTransactionFactoryTest extends TestCase
         self::assertInstanceOf(RefundToBalance::class, $transaction->type);
         // Still anchored to the charge it reverses, and still traceable to the refund.
         self::assertTrue($transaction->externalRef->equals($this->charge()));
-        self::assertSame(ProvenanceType::Refund, $transaction->provenance->type);
+        self::assertSame(ProvenanceType::Refund->value, $transaction->provenance->type);
         self::assertSame('refund-1', $transaction->provenance->reference);
     }
 
@@ -154,7 +154,7 @@ final class RefundTransactionFactoryTest extends TestCase
         self::assertInstanceOf(RefundReversal::class, $transaction->type);
         self::assertTrue($transaction->money->isEqualTo(Money::of('42.00', 'GBP')));
         self::assertTrue($transaction->externalRef->equals($this->charge()));
-        self::assertSame(ProvenanceType::Refund, $transaction->provenance->type);
+        self::assertSame(ProvenanceType::Refund->value, $transaction->provenance->type);
         self::assertSame('refund-1', $transaction->provenance->reference);
         self::assertTrue($transaction->occurredAt->isEqualTo(Instant::of(1_750_000_000)));
         self::assertEquals($vat, $transaction->taxes);

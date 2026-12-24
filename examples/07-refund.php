@@ -23,7 +23,6 @@ declare(strict_types=1);
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Allocation\FundingSourceRef;
 use JoelButcher\Billing\Contracts\Allocation\ObligationRef;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ports\Gateway\RefundReason;
 use JoelButcher\Billing\Contracts\Refunds\ChargeRefundability;
 use JoelButcher\Billing\Contracts\Refunds\RefundedCharge;
@@ -37,6 +36,7 @@ use JoelButcher\Billing\Examples\Support\InMemoryBilling;
 use JoelButcher\Billing\Examples\Support\PaidOrder;
 use JoelButcher\Billing\Infra\Refunds\Refund;
 use JoelButcher\Billing\Testing\Fakes\Gateway\FakeRefundGateway;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Iter;
 
 use function JoelButcher\Billing\Examples\Support\journal_rows;

@@ -185,17 +185,26 @@ core = [
 # Contracts, Core and Infra may reach the allowlist and nothing else. Contracts must additionally
 # not reach Core — which the ordered `layering` list above already enforces, since a namespace may
 # depend only on those declared before it.
+#
+# joelbutcher/ledger is the double-entry core billing builds on. Each billing layer may also reach the
+# ledger's matching layer and the ones below it, never one above: billing's Contracts see only the
+# ledger's Contracts, its Core adds the ledger's Core, and so on.
 [[guard.perimeter.rules]]
 namespace = "JoelButcher\\Billing\\Contracts"
-permit = ["@layer:core"]
+permit = ["@layer:core", "JoelButcher\\Ledger\\Contracts\\**"]
 
 [[guard.perimeter.rules]]
 namespace = "JoelButcher\\Billing\\Core"
-permit = ["@layer:core"]
+permit = ["@layer:core", "JoelButcher\\Ledger\\Contracts\\**", "JoelButcher\\Ledger\\Core\\**"]
 
 [[guard.perimeter.rules]]
 namespace = "JoelButcher\\Billing\\Infra"
-permit = ["@layer:core"]
+permit = [
+    "@layer:core",
+    "JoelButcher\\Ledger\\Contracts\\**",
+    "JoelButcher\\Ledger\\Core\\**",
+    "JoelButcher\\Ledger\\Infra\\**",
+]
 
 # Testing ships as production code, so it earns the same allowlist plus the PHPUnit surface a
 # consumer's test suite needs from the shipped fakes and the scenario DSL.
@@ -203,6 +212,10 @@ permit = ["@layer:core"]
 namespace = "JoelButcher\\Billing\\Testing"
 permit = [
     "@layer:core",
+    "JoelButcher\\Ledger\\Contracts\\**",
+    "JoelButcher\\Ledger\\Core\\**",
+    "JoelButcher\\Ledger\\Infra\\**",
+    "JoelButcher\\Ledger\\Testing\\**",
     "PHPUnit\\Framework\\Assert",
     "PHPUnit\\Framework\\AssertionFailedError",
     "PHPUnit\\Framework\\TestCase",

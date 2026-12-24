@@ -6,7 +6,7 @@ namespace JoelButcher\Billing\Core\Shared;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
-use Psl\Type;
+use JoelButcher\Ledger\Core\Shared\PayloadValues as LedgerPayloadValues;
 
 /**
  * The one wire shape for Brick value types inside event payloads.
@@ -21,6 +21,10 @@ use Psl\Type;
  * that encoded money its own way would leave history with two shapes for one
  * type, forever. Amounts are expected at the currency's default scale; `Money`
  * with a custom context is not supported in this version.
+ *
+ * The shapes are the ledger's ({@see LedgerPayloadValues}), and every method here
+ * delegates to it, so billing's events and the ledger's own store money and time
+ * the same way through one encoder.
  */
 final class PayloadValues
 {
@@ -29,23 +33,12 @@ final class PayloadValues
      */
     public static function money(Money $money): array
     {
-        /** @var non-empty-string $amount */
-        $amount = $money->getAmount()->__toString();
-
-        /** @var non-empty-string $currency */
-        $currency = $money->getCurrency()->getCurrencyCode();
-
-        return ['amount' => $amount, 'currency' => $currency];
+        return LedgerPayloadValues::money($money);
     }
 
     public static function moneyFrom(mixed $payload): Money
     {
-        $shape = Type\shape([
-            'amount' => Type\non_empty_string(),
-            'currency' => Type\non_empty_string(),
-        ])->coerce($payload);
-
-        return Money::of($shape['amount'], $shape['currency']);
+        return LedgerPayloadValues::moneyFrom($payload);
     }
 
     /**
@@ -53,16 +46,11 @@ final class PayloadValues
      */
     public static function instant(Instant $instant): array
     {
-        return ['second' => $instant->getEpochSecond(), 'nano' => $instant->getNano()];
+        return LedgerPayloadValues::instant($instant);
     }
 
     public static function instantFrom(mixed $payload): Instant
     {
-        $shape = Type\shape([
-            'second' => Type\int(),
-            'nano' => Type\int(),
-        ])->coerce($payload);
-
-        return Instant::of($shape['second'], $shape['nano']);
+        return LedgerPayloadValues::instantFrom($payload);
     }
 }

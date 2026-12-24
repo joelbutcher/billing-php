@@ -14,6 +14,8 @@ use JoelButcher\Billing\Core\Payments\PaymentsEventNames;
 use JoelButcher\Billing\Core\Refunds\RefundsEventNames;
 use JoelButcher\Billing\Core\Settlement\SettlementEventNames;
 use JoelButcher\Billing\Core\Shared\EventNames;
+use JoelButcher\Billing\Infra\Shared\BillingClassNames;
+use JoelButcher\Ledger\Core\LedgerEventNames as LedgerOwnEventNames;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -94,6 +96,7 @@ final class EventNameCatalogueTest extends TestCase
             RefundsEventNames::MAP,
             AllocationEventNames::MAP,
             CustomerBalanceEventNames::MAP,
+            LedgerOwnEventNames::under(BillingClassNames::PREFIX),
             LedgerEventNames::MAP,
             LenderAdvanceEventNames::MAP,
             LenderStatementEventNames::MAP,

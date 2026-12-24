@@ -7,13 +7,13 @@ namespace JoelButcher\Billing\Core\Ledger;
 use JoelButcher\Billing\Contracts\Ledger\HoldingBasis;
 use JoelButcher\Billing\Contracts\Ledger\SegregatedAgencyChart;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\DisputeFee;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Fee;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\FeeReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferFromOperating;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferToOperating;
 use JoelButcher\Billing\Contracts\Ledger\UnroutablePayout;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Superscript\Monads\Option\Option;
 
 use function Superscript\Monads\Option\None;

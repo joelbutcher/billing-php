@@ -6,17 +6,17 @@ namespace JoelButcher\Billing\Core\Ledger;
 
 use Brick\DateTime\Instant;
 use InvalidArgumentException;
-use JoelButcher\Billing\Contracts\Ledger\AccountReference;
 use JoelButcher\Billing\Contracts\Ledger\AgencyChart;
 use JoelButcher\Billing\Contracts\Ledger\AgencyReversalSplit;
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
-use JoelButcher\Billing\Contracts\Ledger\JournalLine;
-use JoelButcher\Billing\Contracts\Ledger\JournalSource;
 use JoelButcher\Billing\Contracts\Ledger\PostingContext;
 use JoelButcher\Billing\Contracts\Ledger\TaxSettlement;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\AccountReference;
+use JoelButcher\Ledger\Contracts\JournalEntry;
+use JoelButcher\Ledger\Contracts\JournalLine;
+use JoelButcher\Ledger\Contracts\JournalSource;
 use Psl\Collection\Vector;
 use Psl\Vec;
 
@@ -108,7 +108,7 @@ final readonly class AgencyPostingPolicy
      * account to where it stood.
      *
      * @throws InvalidArgumentException when the split was decided for another transaction (programmer error)
-     * @throws \JoelButcher\Billing\Contracts\Ledger\UnbalancedJournalEntry when the split does not add up to the
+     * @throws \JoelButcher\Ledger\Contracts\UnbalancedJournalEntry when the split does not add up to the
      *     transaction's amount (programmer error)
      */
     public function postReversal(Transaction $reversal, AgencyReversalSplit $split, AgencyChart $chart): JournalEntry

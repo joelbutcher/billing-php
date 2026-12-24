@@ -8,12 +8,12 @@ use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
 use JoelButcher\Billing\Contracts\CustomerBalance\WithdrawalId;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\BalancePayout;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Builds the ledger transaction for paying unused stored balance back to the

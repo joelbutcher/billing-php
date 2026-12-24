@@ -7,8 +7,8 @@ namespace JoelButcher\Billing\Core\Financing\Event;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Collection\VectorInterface;
 
 /**

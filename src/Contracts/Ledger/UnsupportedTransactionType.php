@@ -4,18 +4,22 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Ledger;
 
-use LogicException;
+use JoelButcher\Ledger\Contracts\UnsupportedTransactionType as LedgerUnsupportedTransactionType;
 
 /**
  * Thrown when a {@see TransactionType} is asked to post against a chart that has
  * no account for it, such as a
  * {@see \JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PrincipalRemittance} on a
- * chart with no principal account; when a stored wire name resolves to no registered type, or when a type is
- * recorded under a wire name that would not replay to it. All are programmer
- * errors — invariant violations — not expected runtime outcomes, so this is an
- * exception rather than a `Result` error.
+ * chart with no principal account, or when a retired type is asked how it posts.
+ * Both are programmer errors — invariant violations — not expected runtime
+ * outcomes, so this is an exception rather than a `Result` error.
+ *
+ * The ledger's registry refusals (an unknown or retired wire name, a type that
+ * would not replay as itself, a codec that cannot store a fact) are thrown as
+ * {@see LedgerUnsupportedTransactionType}, which this extends. Catch that class to
+ * cover both.
  */
-final class UnsupportedTransactionType extends LogicException
+final class UnsupportedTransactionType extends LedgerUnsupportedTransactionType
 {
     /**
      * A type that moves money owed onward to a principal was posted against a
@@ -47,56 +51,36 @@ final class UnsupportedTransactionType extends LogicException
     }
 
     /**
-     * A stored transaction fact names a type this build does not register. The
-     * data is not wrong — wire names are permanent — so the build is: a type was
-     * removed, or its wire name changed.
+     * A wire name billing was asked to read or store resolves to a type that
+     * implements only the ledger's contract, so it cannot say which accounts it
+     * posts to and a billing fact cannot carry it. It was registered directly with
+     * the ledger rather than through
+     * {@see \JoelButcher\Billing\Core\Ledger\TransactionTypeNames::register()}.
+     *
+     * @param class-string $type
      */
-    public static function unknownWireName(string $wireName): self
-    {
-        return new self("No transaction type is registered under the wire name \"{$wireName}\".");
-    }
-
-    /**
-     * A stored transaction fact names a type the core has retired. The fact was
-     * recorded by an earlier version, and this one can no longer read it: rewrite
-     * the stored fact as its upgrade note describes.
-     */
-    public static function retiredWireName(string $wireName): self
+    public static function notABillingType(string $type, string $wireName): self
     {
         return new self(
-            "The transaction type wire name \"{$wireName}\" is retired. Rewrite the stored fact as the upgrade note "
-            . 'for its removal describes.',
+            "Transaction type {$type} under the wire name \"{$wireName}\" does not implement "
+            . TransactionType::class
+            . ', so billing cannot post or store a fact of it.',
         );
     }
 
     /**
-     * A type is about to be recorded under a wire name the registry does not
-     * hold. Recording it would succeed and replaying it would not, so the fact
-     * would be written into history unreadable.
+     * A retired type was asked which way it moves money or which accounts it posts
+     * to. Billing retired these types before its first public release and did not
+     * keep what they posted, so it cannot answer. Recording one is refused anyway;
+     * the type exists only so the registry holds its name forever.
      *
-     * @param class-string<TransactionType> $type
+     * @param non-empty-string $wireName
      */
-    public static function unregisteredType(string $type, string $wireName): self
+    public static function retiredWithoutAPosting(string $wireName): self
     {
         return new self(
-            "Transaction type {$type} cannot be recorded: its wire name \"{$wireName}\" is not registered, so the "
-            . 'fact could not be replayed.',
-        );
-    }
-
-    /**
-     * A type is about to be recorded under a wire name the registry gives to a
-     * different type. Replay would hand back that other type, which may move money
-     * the other way, so the stored fact would silently mean something else.
-     *
-     * @param class-string<TransactionType> $type
-     * @param class-string<TransactionType> $claimant
-     */
-    public static function wireNameClaimedByAnotherType(string $type, string $wireName, string $claimant): self
-    {
-        return new self(
-            "Transaction type {$type} cannot be recorded: its wire name \"{$wireName}\" is registered to "
-            . "{$claimant}, so the fact would replay as that type.",
+            "Transaction type \"{$wireName}\" was retired before the first public release, and how it posted was not "
+            . 'kept, so it has no direction or accounts. It can never be recorded.',
         );
     }
 }

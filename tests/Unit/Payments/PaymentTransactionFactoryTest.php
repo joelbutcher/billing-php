@@ -7,7 +7,6 @@ namespace JoelButcher\Billing\Tests\Unit\Payments;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Chargeback;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\DisputeFee;
@@ -19,6 +18,7 @@ use JoelButcher\Billing\Core\Payments\Event\PaymentConfirmed;
 use JoelButcher\Billing\Core\Payments\Event\PaymentDisputed;
 use JoelButcher\Billing\Core\Payments\Event\PaymentDisputeFeeCharged;
 use JoelButcher\Billing\Core\Payments\PaymentTransactionFactory;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -46,7 +46,7 @@ final class PaymentTransactionFactoryTest extends TestCase
         self::assertInstanceOf(Charge::class, $transaction->type);
         self::assertTrue($transaction->money->isEqualTo(Money::of('42.00', 'GBP')));
         self::assertTrue($transaction->externalRef->equals($this->ref()));
-        self::assertSame(ProvenanceType::Payment, $transaction->provenance->type);
+        self::assertSame(ProvenanceType::Payment->value, $transaction->provenance->type);
         self::assertSame('pay-1', $transaction->provenance->reference);
         self::assertTrue($transaction->occurredAt->isEqualTo(Instant::of(1_750_000_000)));
     }
@@ -90,7 +90,7 @@ final class PaymentTransactionFactoryTest extends TestCase
         );
 
         self::assertInstanceOf(Chargeback::class, $transaction->type);
-        self::assertSame(ProvenanceType::Payment, $transaction->provenance->type);
+        self::assertSame(ProvenanceType::Payment->value, $transaction->provenance->type);
         self::assertSame('pay-1', $transaction->provenance->reference);
         self::assertTrue($transaction->money->isEqualTo(Money::of('42.00', 'GBP')));
         self::assertTrue($transaction->occurredAt->isEqualTo(Instant::of(1_750_100_000)));
@@ -118,7 +118,7 @@ final class PaymentTransactionFactoryTest extends TestCase
         self::assertInstanceOf(DisputeFee::class, $transaction->type);
         self::assertTrue($transaction->money->isEqualTo(Money::of('15.00', 'GBP')));
         self::assertTrue($transaction->externalRef->equals($this->ref('dispute_fee', 'fee_1')));
-        self::assertSame(ProvenanceType::Payment, $transaction->provenance->type);
+        self::assertSame(ProvenanceType::Payment->value, $transaction->provenance->type);
         self::assertSame('pay-1', $transaction->provenance->reference);
         self::assertTrue($transaction->occurredAt->isEqualTo(Instant::of(1_750_200_000)));
     }

@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Ledger\TransactionTypes;
 
-use JoelButcher\Billing\Contracts\Ledger\AccountPair;
-use JoelButcher\Billing\Contracts\Ledger\Direction;
 use JoelButcher\Billing\Contracts\Ledger\PostingContext;
 use JoelButcher\Billing\Contracts\Ledger\ReversesSupply;
+use JoelButcher\Ledger\Contracts\AccountPair;
+use JoelButcher\Ledger\Contracts\Direction;
 
 /**
  * Credit granted because an earlier sale was overstated — a price correction,

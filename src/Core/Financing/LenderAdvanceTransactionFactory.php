@@ -7,10 +7,8 @@ namespace JoelButcher\Billing\Core\Financing;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdvanceClawback;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Commission;
@@ -19,6 +17,8 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderAdvance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToLender;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Builds the ledger {@see Transaction} for each money fact on a lender advance, with the

@@ -12,10 +12,8 @@ use JoelButcher\Billing\Contracts\Financing\LenderStatementFacts;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementLine;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementReport;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdvanceClawback;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Commission;
@@ -29,6 +27,8 @@ use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Financing\LenderStatementReconciliation;
 use JoelButcher\Billing\Core\Financing\LenderStatementReconciliationResult;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -58,7 +58,7 @@ final class LenderStatementReconciliationTest extends TestCase
 
         self::assertInstanceOf(LenderSettlement::class, $net->type);
         self::assertTrue($net->money->isEqualTo(Money::of('500.00', 'GBP')));
-        self::assertSame(ProvenanceType::LenderStatement, $net->provenance->type);
+        self::assertSame(ProvenanceType::LenderStatement->value, $net->provenance->type);
         self::assertSame('lst_1', $net->provenance->reference);
         self::assertSame('txn-net-1', $net->id->value);
     }

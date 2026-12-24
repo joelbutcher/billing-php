@@ -7,12 +7,12 @@ namespace JoelButcher\Billing\Core\CustomerBalance;
 use Brick\DateTime\Instant;
 use JoelButcher\Billing\Contracts\CustomerBalance\CreditSource;
 use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Core\Ordering\Event\OrderNettedToCredit;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Builds the ledger transaction for crediting a netted corrective document's

@@ -40,9 +40,9 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferFromOperating;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferToOperating;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\WriteOff;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\WriteOffReversal;
-use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
 use JoelButcher\Billing\Core\Ledger\TransactionTypeNames;
 use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\RegistryOnlyType;
+use JoelButcher\Ledger\Contracts\UnsupportedTransactionType as LedgerUnsupportedTransactionType;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -127,7 +127,7 @@ final class TransactionTypeWireNamesTest extends TestCase
     #[Test]
     public function anUnknownWireNameFailsFast(): void
     {
-        $this->expectException(UnsupportedTransactionType::class);
+        $this->expectException(LedgerUnsupportedTransactionType::class);
 
         TransactionTypeNames::default()->named('not_a_type');
     }
@@ -145,7 +145,9 @@ final class TransactionTypeWireNamesTest extends TestCase
     public function oneTypeRegisteredTwiceFailsFast(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage(Fee::class . ' is registered more than once.');
+        $this->expectExceptionMessage(
+            'Transaction type ' . Fee::class . ' is listed more than once in the registration by joelbutcher/billing.',
+        );
 
         TransactionTypeNames::of(new Fee(), new Fee());
     }

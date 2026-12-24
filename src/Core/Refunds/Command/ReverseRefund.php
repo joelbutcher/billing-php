@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Core\Refunds\Command;
 
 use Brick\DateTime\Instant;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ports\Gateway\GatewayError;
 use JoelButcher\Billing\Contracts\Refunds\RefundId;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Records that the provider failed a gateway refund it had already reported as

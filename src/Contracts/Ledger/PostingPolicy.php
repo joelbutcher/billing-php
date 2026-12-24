@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Ledger;
 
+use JoelButcher\Ledger\Contracts\JournalEntry;
+use JoelButcher\Ledger\Contracts\UnbalancedJournalEntry;
+
 /**
  * A pure function mapping a {@see Transaction} fact to the balanced
  * {@see JournalEntry} that records it. Implementations must be

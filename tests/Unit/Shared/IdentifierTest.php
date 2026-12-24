@@ -6,14 +6,12 @@ namespace JoelButcher\Billing\Tests\Unit\Shared;
 
 use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Shared\IdempotencyKey;
-use JoelButcher\Billing\Contracts\Shared\Identifier;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Contracts\Shared\TenantId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(Identifier::class)]
 #[CoversClass(IdempotencyKey::class)]
 #[CoversClass(TenantId::class)]
 #[CoversClass(Provider::class)]

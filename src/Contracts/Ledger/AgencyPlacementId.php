@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Contracts\Ledger;
 
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
-use JoelButcher\Billing\Contracts\Shared\AggregateRootIdentifier;
+use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 
 /**
  * Identifies the stream that tracks one agency placement and every

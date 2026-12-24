@@ -6,6 +6,8 @@ namespace JoelButcher\Billing\Contracts\Ledger;
 
 use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\AccountPair;
+use JoelButcher\Ledger\Contracts\AccountReference;
 
 /**
  * Everything a {@see TransactionType} may depend on to choose its accounts.

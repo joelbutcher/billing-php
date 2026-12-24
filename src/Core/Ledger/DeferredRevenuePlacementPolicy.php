@@ -6,10 +6,10 @@ namespace JoelButcher\Billing\Core\Ledger;
 
 use Brick\DateTime\Instant;
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
-use JoelButcher\Billing\Contracts\Ledger\JournalSource;
 use JoelButcher\Billing\Contracts\Ledger\PlacementPolicy;
 use JoelButcher\Billing\Contracts\Ordering\OrderTotals;
+use JoelButcher\Ledger\Contracts\JournalEntry;
+use JoelButcher\Ledger\Contracts\JournalSource;
 use Superscript\Monads\Option\Option;
 
 /**

@@ -4,11 +4,7 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Core\Ledger;
 
-use JoelButcher\Billing\Contracts\Ledger\AccountReference;
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
-use JoelButcher\Billing\Contracts\Ledger\JournalLine;
-use JoelButcher\Billing\Contracts\Ledger\JournalSource;
 use JoelButcher\Billing\Contracts\Ledger\PayoutBankRouting;
 use JoelButcher\Billing\Contracts\Ledger\PostingContext;
 use JoelButcher\Billing\Contracts\Ledger\PostingPolicy;
@@ -17,6 +13,10 @@ use JoelButcher\Billing\Contracts\Ledger\ReversesSupply;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
+use JoelButcher\Ledger\Contracts\AccountReference;
+use JoelButcher\Ledger\Contracts\JournalEntry;
+use JoelButcher\Ledger\Contracts\JournalLine;
+use JoelButcher\Ledger\Contracts\JournalSource;
 use Psl\Collection\Vector;
 
 /**
@@ -27,7 +27,7 @@ use Psl\Collection\Vector;
  * It does not know what any type means. It asks the transaction's type, through
  * {@see PostingContext::postingPair()}, for the two accounts it moves money
  * between, oriented by the type's own
- * {@see \JoelButcher\Billing\Contracts\Ledger\Direction}. Adding a type to the
+ * {@see \JoelButcher\Ledger\Contracts\Direction}. Adding a type to the
  * core is therefore a new class plus an entry in
  * {@see TransactionTypeNames::default()}, never a new branch here: which side
  * carries the tax is the type's own say, through {@see RecordsSupply} or

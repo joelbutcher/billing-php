@@ -8,13 +8,13 @@ use JoelButcher\Billing\Contracts\CustomerBalance\CreditOrigin;
 use JoelButcher\Billing\Contracts\CustomerBalance\CreditSource;
 use JoelButcher\Billing\Contracts\CustomerBalance\ShortfallReleaseReason;
 use JoelButcher\Billing\Contracts\CustomerBalance\WithdrawalId;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Payments\PaymentId;
 use JoelButcher\Billing\Contracts\Ports\Gateway\GatewayError;
 use JoelButcher\Billing\Contracts\Refunds\RefundId;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Type;
 use UnexpectedValueException;
 

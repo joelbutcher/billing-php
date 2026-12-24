@@ -6,51 +6,29 @@ namespace JoelButcher\Billing\Tests\Unit\Ledger;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
-use JoelButcher\Billing\Contracts\Ledger\AccountingPeriod;
-use JoelButcher\Billing\Contracts\Ledger\AccountReference;
-use JoelButcher\Billing\Contracts\Ledger\AccountType;
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
-use JoelButcher\Billing\Contracts\Ledger\JournalLine;
-use JoelButcher\Billing\Contracts\Ledger\JournalSource;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\CreditNote;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Fee;
-use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Ledger\LedgerPayload;
 use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\RegistryOnlyType;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
+use JoelButcher\Ledger\Contracts\UnsupportedTransactionType;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psl\Collection\Vector;
+use ValueError;
 
 #[CoversClass(LedgerPayload::class)]
 final class LedgerPayloadTest extends TestCase
 {
-    #[Test]
-    public function anAccountingPeriodRoundTripsThroughItsWireShape(): void
-    {
-        $period = new AccountingPeriod('2026-01', Instant::of(1_767_225_600));
-
-        self::assertSame(
-            ['label' => '2026-01', 'closes_at' => ['second' => 1_767_225_600, 'nano' => 0]],
-            LedgerPayload::accountingPeriod($period),
-        );
-
-        $decoded = LedgerPayload::accountingPeriodFrom(LedgerPayload::accountingPeriod($period));
-
-        self::assertSame('2026-01', $decoded->label);
-        self::assertTrue($decoded->closesAt->isEqualTo($period->closesAt));
-    }
-
     #[Test]
     public function externalRefEncodesToItsWireShapeAndBack(): void
     {
@@ -63,6 +41,18 @@ final class LedgerPayloadTest extends TestCase
         self::assertTrue(LedgerPayload::externalRefFrom(LedgerPayload::externalRef($ref))->equals($ref));
     }
 
+    /**
+     * The ledger reads any lower_snake_case provenance kind; billing reads only its
+     * own, as it always has.
+     */
+    #[Test]
+    public function aStoredProvenanceOfAKindBillingNeverWroteIsRefused(): void
+    {
+        $this->expectException(ValueError::class);
+
+        LedgerPayload::provenanceFrom(['type' => 'lease', 'reference' => 'lease-7']);
+    }
+
     #[Test]
     public function provenanceEncodesToItsWireShapeAndBack(): void
     {
@@ -70,20 +60,6 @@ final class LedgerPayloadTest extends TestCase
 
         self::assertSame(['type' => 'settlement', 'reference' => 'settle_9'], LedgerPayload::provenance($provenance));
         self::assertTrue(LedgerPayload::provenanceFrom(LedgerPayload::provenance($provenance))->equals($provenance));
-    }
-
-    #[Test]
-    public function accountReferenceEncodesToItsWireShapeAndBack(): void
-    {
-        $account = new AccountReference(AccountType::ContraIncome, 'chargebacks');
-
-        self::assertSame(
-            ['type' => 'contra_income', 'code' => 'chargebacks'],
-            LedgerPayload::accountReference($account),
-        );
-        self::assertTrue(LedgerPayload::accountReferenceFrom(LedgerPayload::accountReference($account))->equals(
-            $account,
-        ));
     }
 
     #[Test]
@@ -255,7 +231,7 @@ final class LedgerPayloadTest extends TestCase
      *
      * This is the backstop, not the guard. It runs when a message is serialized,
      * after `recordThat()`; the ledger refuses the type before recording it, in
-     * {@see \JoelButcher\Billing\Core\Ledger\LedgerPolicy::assertCanRecordTransaction()}.
+     * {@see \JoelButcher\Ledger\Core\LedgerPolicy::assertCanRecordTransaction()}.
      * The encode check still covers every other event that carries a transaction,
      * such as a settlement discrepancy.
      */
@@ -280,88 +256,6 @@ final class LedgerPayloadTest extends TestCase
         $this->expectExceptionMessage('its wire name "fee" is registered to ' . Fee::class);
 
         LedgerPayload::transaction($this->transaction(new RegistryOnlyType('fee')));
-    }
-
-    #[Test]
-    public function aDebitLineEncodesToItsWireShapeAndBack(): void
-    {
-        $line = JournalLine::debit(
-            new AccountReference(AccountType::Asset, 'accounts_receivable'),
-            Money::of('42.00', 'GBP'),
-        );
-
-        self::assertSame(
-            [
-                'account' => ['type' => 'asset', 'code' => 'accounts_receivable'],
-                'amount' => ['amount' => '42.00', 'currency' => 'GBP'],
-                'side' => 'debit',
-            ],
-            LedgerPayload::journalLine($line),
-        );
-
-        $rebuilt = LedgerPayload::journalLineFrom(LedgerPayload::journalLine($line));
-        self::assertTrue($rebuilt->isDebit());
-        self::assertSame('accounts_receivable', $rebuilt->account->code);
-        self::assertTrue($rebuilt->amount->isEqualTo(Money::of('42.00', 'GBP')));
-    }
-
-    #[Test]
-    public function aCreditLineRoundTripsPreservingItsSide(): void
-    {
-        $line = JournalLine::credit(new AccountReference(AccountType::Income, 'revenue'), Money::of('42.00', 'GBP'));
-
-        self::assertSame('credit', LedgerPayload::journalLine($line)['side']);
-        self::assertTrue(LedgerPayload::journalLineFrom(LedgerPayload::journalLine($line))->isCredit());
-    }
-
-    #[Test]
-    public function aTransactionSourceEncodesToItsWireShapeAndBack(): void
-    {
-        $source = JournalSource::fromTransaction(TransactionId::fromString('txn-1'));
-
-        self::assertSame(['type' => 'transaction', 'reference' => 'txn-1'], LedgerPayload::journalSource($source));
-        self::assertTrue(LedgerPayload::journalSourceFrom(LedgerPayload::journalSource($source))->equals($source));
-    }
-
-    #[Test]
-    public function anEventSourceEncodesToItsWireShapeAndBack(): void
-    {
-        $source = JournalSource::fromEvent('billing.order.placed:order-1');
-
-        self::assertSame(
-            ['type' => 'event', 'reference' => 'billing.order.placed:order-1'],
-            LedgerPayload::journalSource($source),
-        );
-
-        $rebuilt = LedgerPayload::journalSourceFrom(LedgerPayload::journalSource($source));
-        self::assertTrue($rebuilt->equals($source));
-        self::assertFalse($rebuilt->isTransaction());
-    }
-
-    #[Test]
-    public function aBalancedMultiLineEntryRoundTrips(): void
-    {
-        $entry = JournalEntry::of(
-            JournalSource::fromEvent('billing.order.placed:order-1'),
-            Instant::of(1_750_000_000),
-            new Vector([
-                JournalLine::debit(
-                    new AccountReference(AccountType::Asset, 'accounts_receivable'),
-                    Money::of('100.00', 'GBP'),
-                ),
-                JournalLine::credit(new AccountReference(AccountType::Income, 'revenue'), Money::of('99.99', 'GBP')),
-                JournalLine::credit(new AccountReference(AccountType::Income, 'revenue'), Money::of('0.01', 'GBP')),
-            ]),
-        );
-
-        $rebuilt = LedgerPayload::journalEntryFrom(LedgerPayload::journalEntry($entry));
-
-        self::assertTrue($rebuilt->source->equals(JournalSource::fromEvent('billing.order.placed:order-1')));
-        self::assertTrue($rebuilt->occurredAt->isEqualTo(Instant::of(1_750_000_000)));
-        self::assertCount(3, $rebuilt->lines);
-        self::assertTrue($rebuilt->lines->at(0)->isDebit());
-        self::assertSame('accounts_receivable', $rebuilt->lines->at(0)->account->code);
-        self::assertTrue($rebuilt->lines->at(2)->amount->isEqualTo(Money::of('0.01', 'GBP')));
     }
 
     private function transaction(TransactionType $type = new Charge()): Transaction

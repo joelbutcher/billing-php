@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Tests\Unit\Ledger\TransactionTypes;
 
-use JoelButcher\Billing\Contracts\Ledger\Direction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\CommissionClawback;
+use JoelButcher\Ledger\Contracts\Direction;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;

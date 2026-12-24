@@ -13,7 +13,6 @@ use JoelButcher\Billing\Contracts\Financing\LenderAdvanceAggregateRoot;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdvanceClawback;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Commission;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\CommissionClawback;
@@ -34,6 +33,7 @@ use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\DefaultPostingPolicy;
 use JoelButcher\Billing\Infra\Financing\LenderAdvance;
 use JoelButcher\Billing\Testing\Scenario\AggregateScenario;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -141,7 +141,7 @@ final class LenderAdvanceTest extends TestCase
 
                 self::assertInstanceOf(LenderAdvanceTransaction::class, $transaction->type);
                 self::assertTrue($transaction->money->isEqualTo(self::gbp('900.00')));
-                self::assertSame(ProvenanceType::LenderAdvance, $transaction->provenance->type);
+                self::assertSame(ProvenanceType::LenderAdvance->value, $transaction->provenance->type);
                 self::assertSame('advance-1', $transaction->provenance->reference);
                 self::assertSame('txn-adv', $transaction->id->value);
 

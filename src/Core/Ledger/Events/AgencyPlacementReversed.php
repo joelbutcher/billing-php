@@ -6,11 +6,11 @@ namespace JoelButcher\Billing\Core\Ledger\Events;
 
 use EventSauce\EventSourcing\Serialization\SerializablePayload;
 use JoelButcher\Billing\Contracts\Ledger\AgencyReversalSplit;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Ledger\LedgerPayload;
 use JoelButcher\Billing\Core\Ordering\OrderingPayloads;
 use JoelButcher\Billing\Core\Shared\PayloadValues;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Type;
 
 /**

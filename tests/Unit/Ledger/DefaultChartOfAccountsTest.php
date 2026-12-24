@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Tests\Unit\Ledger;
 
 use InvalidArgumentException;
-use JoelButcher\Billing\Contracts\Ledger\AccountType;
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
+use JoelButcher\Ledger\Contracts\AccountType;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;

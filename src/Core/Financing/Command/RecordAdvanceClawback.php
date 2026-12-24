@@ -7,8 +7,8 @@ namespace JoelButcher\Billing\Core\Financing\Command;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Records that the lender took back `$amount` of an advance while the sale stands,

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\CustomerBalance;
 
-use JoelButcher\Billing\Contracts\Shared\Identifier;
+use JoelButcher\Ledger\Contracts\Shared\Identifier;
 
 /**
  * Names one withdrawal of unused balance inside a customer's balance stream. It is

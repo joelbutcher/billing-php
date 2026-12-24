@@ -10,11 +10,11 @@ use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementReport;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderPayment;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderSettlement;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Ledger\LenderStatementNet;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -71,7 +71,7 @@ final class LenderStatementNetTest extends TestCase
 
         self::assertInstanceOf(LenderSettlement::class, $transaction->type);
         self::assertTrue($transaction->money->isEqualTo(Money::of('500.00', 'GBP')));
-        self::assertSame(ProvenanceType::LenderStatement, $transaction->provenance->type);
+        self::assertSame(ProvenanceType::LenderStatement->value, $transaction->provenance->type);
         self::assertSame('lst_1', $transaction->provenance->reference);
         self::assertSame('acme_lender', $transaction->externalRef->provider->value);
         self::assertSame('lender_settlement', $transaction->externalRef->type);
@@ -89,7 +89,7 @@ final class LenderStatementNetTest extends TestCase
 
         self::assertInstanceOf(LenderPayment::class, $transaction->type);
         self::assertTrue($transaction->money->isEqualTo(Money::of('799.50', 'GBP')));
-        self::assertSame(ProvenanceType::LenderStatement, $transaction->provenance->type);
+        self::assertSame(ProvenanceType::LenderStatement->value, $transaction->provenance->type);
         self::assertSame('lst_1', $transaction->provenance->reference);
         self::assertSame('acme_lender', $transaction->externalRef->provider->value);
         self::assertSame('lender_payment', $transaction->externalRef->type);
@@ -111,7 +111,7 @@ final class LenderStatementNetTest extends TestCase
     {
         $transaction = self::net('855.00')->transaction()->expect('a non-zero net records a transaction');
 
-        self::assertSame(ProvenanceType::Manual, $transaction->provenance->type);
+        self::assertSame(ProvenanceType::Manual->value, $transaction->provenance->type);
         self::assertSame('STMT-2026-11', $transaction->provenance->reference);
     }
 

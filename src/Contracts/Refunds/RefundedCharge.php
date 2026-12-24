@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Refunds;
 
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Payments\PaymentId;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Superscript\Monads\Option\Option;
 
 use function Superscript\Monads\Option\None;

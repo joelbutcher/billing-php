@@ -7,9 +7,9 @@ namespace JoelButcher\Billing\Core\CustomerBalance\Event;
 use Brick\DateTime\Instant;
 use EventSauce\EventSourcing\Serialization\SerializablePayload;
 use JoelButcher\Billing\Contracts\CustomerBalance\WithdrawalId;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Core\CustomerBalance\CustomerBalancePayloads;
 use JoelButcher\Billing\Core\Shared\PayloadValues;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * The gateway confirmed the refund: the reserved money has left, and what the

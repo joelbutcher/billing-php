@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Refunds;
 
-use JoelButcher\Billing\Contracts\Shared\AggregateRootIdentifier;
+use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 
 /**
  * Identifies a Refund aggregate stream. Extends {@see AggregateRootIdentifier}

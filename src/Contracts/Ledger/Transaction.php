@@ -9,6 +9,10 @@ use Brick\Money\Money;
 use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Ledger\Contracts\LedgerAggregateRoot;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\Transaction as LedgerTransaction;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Iter;
 
 /**
@@ -20,8 +24,13 @@ use Psl\Iter;
  * post it with a {@see PostingPolicy} and record both through
  * {@see LedgerAggregateRoot::recordTransaction()}. The amount is always positive;
  * the type says which way it runs.
+ *
+ * It implements the ledger's {@see LedgerTransaction} with one-line accessors
+ * over its public properties, and is stored by
+ * {@see \JoelButcher\Billing\Core\Ledger\BillingTransactionCodec} in the shape
+ * billing has always stored.
  */
-final readonly class Transaction
+final readonly class Transaction implements LedgerTransaction
 {
     /** @var list<TaxTotal> */
     public array $taxes;
@@ -118,6 +127,62 @@ final readonly class Transaction
     public function netOfTax(): Money
     {
         return $this->money->minus($this->taxTotal());
+    }
+
+    public function id(): TransactionId
+    {
+        return $this->id;
+    }
+
+    public function type(): TransactionType
+    {
+        return $this->type;
+    }
+
+    public function money(): Money
+    {
+        return $this->money;
+    }
+
+    public function occurredAt(): Instant
+    {
+        return $this->occurredAt;
+    }
+
+    /**
+     * What each side of a faithful posting of the fact moves: its amount, plus
+     * every code of tax it still owes. The ledger requires a transaction-backed
+     * entry to move exactly twice this.
+     *
+     * Without a breakdown that is the amount — the gross pair every untaxed fact
+     * posts. A positive code changes nothing: its tax is debited out of the
+     * liability *instead of* the income side, inside the same gross. A negative
+     * code — a charge line's output tax the credit outweighed, which
+     * {@see \JoelButcher\Billing\Core\Ordering\OrderNettingPolicy} puts on the
+     * credit — is tax the fact *raises*. Journal lines are strictly positive and
+     * direction is the side, so raising it is a credit to `tax_liability:{code}`
+     * beside the gross credited to the destination, and the income side's debit
+     * grows by the same amount to balance it. Either side then moves the gross
+     * plus that owed tax, and requiring only the gross would refuse the one
+     * honest posting of such a fact.
+     *
+     * This is the total the fact implies, not the posting policy's choice of
+     * accounts: it cannot tell a flat posting of an all-positive breakdown from
+     * the split one, because both move the gross on each side.
+     */
+    public function amountPerSide(): Money
+    {
+        $perSide = $this->money;
+
+        foreach ($this->taxes as $tax) {
+            if (!$tax->amount->isNegative()) {
+                continue;
+            }
+
+            $perSide = $perSide->minus($tax->amount);
+        }
+
+        return $perSide;
     }
 
     /**

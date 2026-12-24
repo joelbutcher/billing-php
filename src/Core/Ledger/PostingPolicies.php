@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Core\Ledger;
 
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
 use JoelButcher\Billing\Contracts\Ledger\PostingPolicy;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
+use JoelButcher\Ledger\Contracts\JournalEntry;
 
 /**
  * Chooses the {@see PostingPolicy} for each transaction type: one fallback for

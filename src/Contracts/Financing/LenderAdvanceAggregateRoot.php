@@ -8,9 +8,9 @@ use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use EventSauce\EventSourcing\AggregateRoot;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Collection\VectorInterface;
 
 /**

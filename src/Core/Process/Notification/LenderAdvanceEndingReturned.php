@@ -8,8 +8,8 @@ use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * The lender ended the agreement early and took back {@see $returned} in one figure, and the

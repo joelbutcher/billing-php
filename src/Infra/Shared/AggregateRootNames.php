@@ -9,7 +9,6 @@ use JoelButcher\Billing\Infra\CustomerBalance\CustomerBalance;
 use JoelButcher\Billing\Infra\Financing\LenderAdvance;
 use JoelButcher\Billing\Infra\Financing\LenderStatement;
 use JoelButcher\Billing\Infra\Ledger\AgencyPlacement;
-use JoelButcher\Billing\Infra\Ledger\Ledger;
 use JoelButcher\Billing\Infra\Ledger\PrincipalTerms;
 use JoelButcher\Billing\Infra\Ordering\Order;
 use JoelButcher\Billing\Infra\Payments\Payment;
@@ -38,7 +37,6 @@ final class AggregateRootNames
         Refund::class => 'billing.refund',
         Allocation::class => 'billing.allocation',
         CustomerBalance::class => 'billing.customer_balance',
-        Ledger::class => 'billing.ledger',
         LenderAdvance::class => 'billing.lender_advance',
         LenderStatement::class => 'billing.lender_statement',
         Settlement::class => 'billing.settlement',

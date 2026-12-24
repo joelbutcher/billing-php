@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Tests\Contract\Ledger\Fixtures;
 
-use JoelButcher\Billing\Contracts\Ledger\AccountPair;
-use JoelButcher\Billing\Contracts\Ledger\Direction;
 use JoelButcher\Billing\Contracts\Ledger\PostingContext;
 use JoelButcher\Billing\Contracts\Ledger\RecordsSupply;
 use JoelButcher\Billing\Contracts\Ledger\ReversesSupply;
+use JoelButcher\Ledger\Contracts\AccountPair;
+use JoelButcher\Ledger\Contracts\Direction;
 
 /**
  * A consumer's own type that claims to both add to and undo a supply, which the

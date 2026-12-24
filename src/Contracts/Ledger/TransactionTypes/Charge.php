@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Ledger\TransactionTypes;
 
-use JoelButcher\Billing\Contracts\Ledger\AccountPair;
-use JoelButcher\Billing\Contracts\Ledger\Direction;
 use JoelButcher\Billing\Contracts\Ledger\PostingContext;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
+use JoelButcher\Ledger\Contracts\AccountPair;
+use JoelButcher\Ledger\Contracts\Direction;
 
 /**
  * A captured payment settling a receivable. Dr `gateway_clearing:{provider}` /

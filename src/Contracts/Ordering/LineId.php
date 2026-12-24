@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Ordering;
 
-use JoelButcher\Billing\Contracts\Shared\Identifier;
+use JoelButcher\Ledger\Contracts\Shared\Identifier;
 
 /**
  * Identity of an OrderLine entity within an Order. Not an aggregate root — it

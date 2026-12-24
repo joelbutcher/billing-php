@@ -29,7 +29,7 @@ final class SettlementFeeRecorded implements SerializablePayload
             throw new InvalidArgumentException('A settlement fee event must carry a fee or fee reversal transaction.');
         }
 
-        if ($transaction->provenance->type !== ProvenanceType::Settlement) {
+        if (!$transaction->provenance->is(ProvenanceType::Settlement)) {
             throw new InvalidArgumentException('A settlement fee event must carry settlement provenance.');
         }
     }

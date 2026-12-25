@@ -81,22 +81,24 @@ New to event sourcing or billing terms such as *allocation*, *saga* or *projecti
 ## Install
 
 ```bash
-composer require joelbutcher/billing:^0.1
+composer require joelbutcher/billing:^0.2
 ```
 
-`^0.1` takes bug-fix releases of the first beta and never a new beta, since each beta may break the
+`^0.2` takes bug-fix releases of the second beta and never a new beta, since each beta may break the
 PHP API. Move to the next one by changing the constraint, after reading its upgrade note. See
 [Stability](docs/stability.md#versioning).
 
 | Requirement | Version |
 |---|---|
 | PHP | `~8.4.0 \|\| ~8.5.0` |
-| `brick/money` | `^0.11.2` |
+| `joelbutcher/ledger` | `^0.1` |
+| `brick/money` | `^0.10.3 \|\| ^0.11.2` |
 | `brick/math` | `^0.14.4` |
 | `brick/date-time` | `^0.8` |
 | `eventsauce/eventsauce` | `^3.9` |
 | `gosuperscript/monads` (`Result` and `Option`) | `^1.3` |
 | `php-standard-library/php-standard-library` | `^6.0` |
+| `psr/clock` | `^1.0` |
 | `psr/event-dispatcher` | `^1.0` |
 
 ## A first look

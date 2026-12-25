@@ -27,9 +27,9 @@ The betas lead to `v1.0.0`.
 - **From `v1.0.0` the package follows [Semantic Versioning](https://semver.org)**: a patch release
   fixes bugs, a minor release adds without breaking, and only a major release breaks the PHP API.
 
-`^0.1` takes the patch releases of `v0.1` on `composer update` and never a new beta, since Composer
+`^0.2` takes the patch releases of `v0.2` on `composer update` and never a new beta, since Composer
 treats each `0.x` minor as a breaking release. Moving to the next beta is a change to your constraint
-(`^0.2`): read that beta's upgrade note first.
+(`^0.3`): read that beta's upgrade note first.
 
 ## Frozen from v0.1.0
 

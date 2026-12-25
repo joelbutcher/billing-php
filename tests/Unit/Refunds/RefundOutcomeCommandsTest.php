@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Tests\Unit\Refunds;
 
 use Brick\DateTime\Instant;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ports\Gateway\GatewayAck;
 use JoelButcher\Billing\Contracts\Ports\Gateway\GatewayError;
 use JoelButcher\Billing\Contracts\Refunds\RefundId;
@@ -16,6 +15,7 @@ use JoelButcher\Billing\Core\Refunds\Command\ReverseRefund;
 use JoelButcher\Billing\Core\Refunds\Command\SubmitRefund;
 use JoelButcher\Billing\Core\Refunds\Command\SucceedRefund;
 use JoelButcher\Billing\Core\Refunds\Command\SucceedRefundFromGateway;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;

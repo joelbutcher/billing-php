@@ -7,7 +7,7 @@ namespace JoelButcher\Billing\Tests\Unit\CustomerBalance;
 use EventSauce\EventSourcing\AggregateRootId;
 use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
-use JoelButcher\Billing\Contracts\Shared\AggregateRootIdentifier;
+use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;

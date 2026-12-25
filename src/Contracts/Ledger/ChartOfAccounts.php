@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Contracts\Ledger;
 
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\AccountReference;
 
 /**
  * The ledger's account plan: which {@see AccountReference} each posting role

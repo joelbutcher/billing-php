@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Tests\Unit\Refunds;
 
 use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\LineId;
 use JoelButcher\Billing\Contracts\Payments\PaymentId;
 use JoelButcher\Billing\Contracts\Ports\Gateway\GatewayError;
@@ -16,6 +15,7 @@ use JoelButcher\Billing\Contracts\Refunds\RefundRoute;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Refunds\RefundPayloads;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;

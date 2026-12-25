@@ -7,13 +7,9 @@ namespace JoelButcher\Billing\Tests\Unit\Ledger;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
-use JoelButcher\Billing\Contracts\Ledger\JournalLine;
 use JoelButcher\Billing\Contracts\Ledger\PostingPolicy;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdditionalCharge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
@@ -22,6 +18,10 @@ use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\DefaultPostingPolicy;
 use JoelButcher\Billing\Core\Ledger\PostingPolicies;
+use JoelButcher\Ledger\Contracts\JournalEntry;
+use JoelButcher\Ledger\Contracts\JournalLine;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -114,12 +114,12 @@ final class PostingPoliciesTest extends TestCase
             {
                 $suspense = $accounts->accountsReceivable();
                 $line = JournalLine::debit(
-                    new \JoelButcher\Billing\Contracts\Ledger\AccountReference($suspense->type, 'suspense'),
+                    new \JoelButcher\Ledger\Contracts\AccountReference($suspense->type, 'suspense'),
                     $transaction->money,
                 );
 
                 return JournalEntry::of(
-                    \JoelButcher\Billing\Contracts\Ledger\JournalSource::fromTransaction($transaction->id),
+                    \JoelButcher\Ledger\Contracts\JournalSource::fromTransaction($transaction->id),
                     $transaction->occurredAt,
                     new \Psl\Collection\Vector([$line, JournalLine::credit($suspense, $transaction->money)]),
                 );

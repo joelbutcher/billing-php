@@ -1,7 +1,7 @@
 # Transaction types
 
 Every money movement the ledger records is a `Transaction`, and every transaction has a type: a
-charge, a refund, a gateway fee, a payout and so on. This page lists all 32 types the core ships,
+charge, a refund, a gateway fee, a payout and so on. This page lists all 34 types the core ships,
 the name each one is stored under, and how each posts under the default chart of accounts.
 
 The table is checked by a test against the registry, so it cannot drift from the code.
@@ -22,15 +22,15 @@ Posting code reads `PostingContext::postingPair()`, which applies the direction 
 ```php
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\WriteOff;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\PostingPolicies;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 // Give up a receivable nobody is going to pay.
 $writeOff = new Transaction(
@@ -45,7 +45,7 @@ $writeOff = new Transaction(
 $entry = PostingPolicies::default()->post($writeOff, new DefaultChartOfAccounts());
 // Dr bad_debt 90.00 / Cr accounts_receivable 90.00
 
-// $ledger is an Ledger, retrieved from your LedgerRepository.
+// $ledger is a Ledger, retrieved from your LedgerRepository.
 $ledger->recordTransaction($writeOff, $entry); // Result<JournalSource, ClosedAccountingPeriod>
 ```
 
@@ -59,18 +59,25 @@ The wire name is written into every `billing.ledger.transaction_recorded` event,
 a class can be renamed, but its wire name will not change and will not be reused. See
 [Stability](../stability.md).
 
-A name the core no longer ships stays reserved in `TransactionTypeNames::RETIRED`, so it is never
-registered again and a stored fact carrying it fails with a message saying it was retired. The
-retired names are `adjustment`, `finance_settlement`, `clawback` and `remittance`.
+### Retired wire names
+
+Four names were retired before the first public release: `adjustment`, `finance_settlement`, `clawback`
+and `remittance`. They stay reserved in `TransactionTypeNames::RETIRED`, so they are never registered
+again, and the ledger refuses to record a new fact of any of them.
+
+Each is held by a small read-only type under `JoelButcher\Billing\Contracts\Ledger\RetiredTransactionTypes`
+(`Adjustment`, `FinanceSettlement`, `Clawback` and `Remittance`), so a stored fact carrying one of these
+names still reads back. How they posted was not kept, so these types have no direction and no accounts:
+`direction()` and `forwardPair()` throw `UnsupportedTransactionType`. They are not in the table below.
 
 ### Adding your own types
 
-`TransactionTypeNames::default()` holds the 32 types below plus any you add with
+`TransactionTypeNames::default()` holds the 34 types below plus any you add with
 `TransactionTypeNames::register()`, once, at boot. Your wire names must start with `x_`
 (`TransactionTypeNames::RESERVED_PREFIX`), a prefix the core never uses, so no name of yours can
 collide with one the core ships now or adds later. `Ledger::recordTransaction()` checks
 every type against the registry before it records anything, so a type you have not registered is
-refused with `UnsupportedTransactionType` rather than written into history that could not be read
+refused with the ledger's `UnsupportedTransactionType` rather than written into history that could not be read
 back. [Extending](../extending.md#adding-your-own-transaction-types) shows how.
 
 If a shipped type posts to the wrong accounts for your business, keep the type and change the

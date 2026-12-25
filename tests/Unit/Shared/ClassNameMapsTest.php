@@ -6,8 +6,8 @@ namespace JoelButcher\Billing\Tests\Unit\Shared;
 
 use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
-use JoelButcher\Billing\Contracts\Shared\Identifier;
 use JoelButcher\Billing\Core\Shared\ClassNameMaps;
+use JoelButcher\Ledger\Contracts\Shared\Identifier;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;

@@ -6,16 +6,13 @@ namespace JoelButcher\Billing\Core\Settlement;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Fee;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\FeeReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Payout;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PayoutReversal;
-use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
 use JoelButcher\Billing\Contracts\Ports\IdGenerator;
 use JoelButcher\Billing\Contracts\Settlement\ReconciliationFacts;
 use JoelButcher\Billing\Contracts\Settlement\SettlementDiscrepancy;
@@ -24,6 +21,9 @@ use JoelButcher\Billing\Contracts\Settlement\SettlementLine;
 use JoelButcher\Billing\Contracts\Settlement\SettlementReport;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Core\Ledger\TransactionTypeNames;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
+use JoelButcher\Ledger\Contracts\UnsupportedTransactionType;
 use Superscript\Monads\Option\Option;
 
 use function Superscript\Monads\Option\None;

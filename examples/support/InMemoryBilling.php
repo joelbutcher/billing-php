@@ -15,7 +15,6 @@ use EventSauce\EventSourcing\MessageDecoratorChain;
 use JoelButcher\Billing\Contracts\Shared\TenantId;
 use JoelButcher\Billing\Infra\Allocation\Allocation;
 use JoelButcher\Billing\Infra\CustomerBalance\CustomerBalance;
-use JoelButcher\Billing\Infra\Ledger\Ledger;
 use JoelButcher\Billing\Infra\Ordering\Order;
 use JoelButcher\Billing\Infra\Payments\Payment;
 use JoelButcher\Billing\Infra\Refunds\Refund;
@@ -26,6 +25,7 @@ use JoelButcher\Billing\Infra\Shared\EventIdMessageDecorator;
 use JoelButcher\Billing\Infra\Shared\TenantMessageDecorator;
 use JoelButcher\Billing\Testing\InMemory\FrozenClock;
 use JoelButcher\Billing\Testing\InMemory\SequentialIdGenerator;
+use JoelButcher\Ledger\Infra\Ledger;
 
 /**
  * The in-memory application every example runs against.

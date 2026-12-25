@@ -6,7 +6,8 @@ written for any agent; `CLAUDE.md` only imports it.
 ## What this is
 
 `joelbutcher/billing` is a framework-agnostic, event-sourced billing core for PHP 8.4/8.5 (a library,
-not an app). It is built on EventSauce and has nine bounded contexts: Ordering, Payments, Refunds, Allocation,
+not an app). It is built on EventSauce, takes its double-entry journal from `joelbutcher/ledger`, and has
+nine bounded contexts: Ordering, Payments, Refunds, Allocation,
 CustomerBalance, Ledger, Financing, Settlement and Process (the sagas). It ships no HTTP, database, queue or
 framework code. Consumers implement the ports. `docs/contributing.md` is the full contributor reference, and
 `docs/concepts.md` explains the domain model.
@@ -65,7 +66,8 @@ Each context is split across the same namespaces under `src/`, for example Order
 - `Infra\Ordering\Order`: the EventSauce aggregate root. May also import `Core`.
 - `Testing`: the in-memory ports, recording gateway fakes and the `AggregateScenario` DSL. This ships as production code.
 
-A layer may never import one declared after it. This is why aggregate-root interfaces in `Contracts` take
+Each layer may also import the same layer of `joelbutcher/ledger` and the ones below it
+(`JoelButcher\Ledger\Contracts` from `Contracts`, and so on). A layer may never import one declared after it. This is why aggregate-root interfaces in `Contracts` take
 domain value types (`addLine(OrderLine)`), not Core command DTOs. Framework packages belong only in `require-dev`.
 Core CI strips every Laravel dev dependency and reruns PHPStan (`phpstan.core.neon`) and PHPUnit
 (`phpunit.core.xml.dist`) to prove this.
@@ -107,7 +109,8 @@ Registration checklist (tests fail until each step is done):
 - New event → its context's `{Context}EventNames::MAP`, plus that context's event serialization round-trip test.
 - New aggregate root → its id in `IdentifierNames::MAP` (Core\Shared) and the root in `AggregateRootNames::MAP`
   (Infra\Shared), pinned in `StoredClassNamesTest`.
-- New `TransactionType` → `TransactionTypeNames::default()` and `TransactionTypeWireNamesTest`.
+- New `TransactionType` → `BillingTransactionTypes::shipped()` (what `TransactionTypeNames::default()` holds)
+  and `TransactionTypeWireNamesTest`.
 - Encode every Brick value in a payload through `PayloadValues`.
 - New event, transaction type or saga → update `docs/reference/`. The `tests/Examples` suite pins those catalogues
   to the code, runs every `examples/*.php` script and checks doc links.
@@ -134,7 +137,7 @@ it.
 
 - [ ] Each new event is in its context's `{Context}EventNames::MAP` and its serialization test. Each new aggregate
       root has its id in `IdentifierNames::MAP` and itself in `AggregateRootNames::MAP`. Each new
-      `TransactionType` is in `TransactionTypeNames::default()`. `docs/reference/` matches.
+      `TransactionType` is in `BillingTransactionTypes::shipped()`. `docs/reference/` matches.
 - [ ] No stored name or payload key was renamed or removed, and every new payload key has a default.
 - [ ] Every new guard has a refusal test using `thenFailsWith(Class, 'message substring')`.
 - [ ] The full gate passes: `PAO_DISABLE=1 composer before-stopping`, ending with the `guard-wrapper:` and

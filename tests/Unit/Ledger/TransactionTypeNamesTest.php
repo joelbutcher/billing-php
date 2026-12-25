@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Tests\Unit\Ledger;
 
 use InvalidArgumentException;
-use JoelButcher\Billing\Contracts\Ledger\AccountPair;
-use JoelButcher\Billing\Contracts\Ledger\Direction;
 use JoelButcher\Billing\Contracts\Ledger\PostingContext;
+use JoelButcher\Billing\Contracts\Ledger\RetiredTransactionTypes\Adjustment;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdditionalCharge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdvanceClawback;
@@ -29,26 +28,35 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\RefundToBalance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\WriteOff;
 use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
+use JoelButcher\Billing\Core\Ledger\BillingTransactionCodec;
+use JoelButcher\Billing\Core\Ledger\BillingTransactionTypes;
 use JoelButcher\Billing\Core\Ledger\TransactionTypeNames;
 use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\ChargeOrCredit;
+use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\PriceMatchCredit;
+use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\ResetsTransactionTypes;
+use JoelButcher\Ledger\Contracts\AccountPair;
+use JoelButcher\Ledger\Contracts\Direction;
+use JoelButcher\Ledger\Contracts\TransactionType as LedgerTransactionType;
+use JoelButcher\Ledger\Contracts\UnsupportedTransactionType as LedgerUnsupportedTransactionType;
+use JoelButcher\Ledger\Core\TransactionTypeRegistry;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psl\Iter;
 use Psl\Vec;
-use ReflectionProperty;
 
 #[CoversClass(TransactionTypeNames::class)]
 #[CoversClass(UnsupportedTransactionType::class)]
 final class TransactionTypeNamesTest extends TestCase
 {
+    use ResetsTransactionTypes;
+
     #[\Override]
     protected function tearDown(): void
     {
-        // register() changes the process-wide registry; every other test expects the core one.
-        new ReflectionProperty(TransactionTypeNames::class, 'default')->setValue(null, null);
+        // register() changes the process-wide registry; every other test expects billing's own.
+        self::resetTransactionTypes();
     }
 
     #[Test]
@@ -73,18 +81,20 @@ final class TransactionTypeNamesTest extends TestCase
             TransactionTypeNames::RETIRED,
         );
         self::assertSame('x_', TransactionTypeNames::RESERVED_PREFIX);
+        self::assertSame(TransactionTypeNames::RETIRED, Vec\map(BillingTransactionTypes::shipped()->retired(), static fn(
+            LedgerTransactionType $type,
+        ): string => $type->wireName()));
     }
 
+    /**
+     * The ledger reads a retired type's stored facts back and refuses new ones, so
+     * a retired name resolves to the type that holds it rather than failing.
+     */
     #[Test]
-    public function aStoredFactNamingARetiredTypeFailsSayingSo(): void
+    public function aRetiredNameReadsBackAsTheTypeThatHoldsIt(): void
     {
-        $this->expectException(UnsupportedTransactionType::class);
-        $this->expectExceptionMessage(
-            'The transaction type wire name "adjustment" is retired. Rewrite the stored fact as the upgrade note for '
-            . 'its removal describes.',
-        );
-
-        TransactionTypeNames::default()->named('adjustment');
+        self::assertInstanceOf(Adjustment::class, TransactionTypeNames::default()->named('adjustment'));
+        self::assertSame(BillingTransactionTypes::NAME, TransactionTypeRegistry::global()->ownerOf('adjustment'));
     }
 
     #[Test]
@@ -96,7 +106,7 @@ final class TransactionTypeNamesTest extends TestCase
         $this->expectExceptionMessage(
             'Transaction type wire name "adjustment" for '
             . $type::class
-            . ' is retired and can never be registered again.',
+            . ' is retired by joelbutcher/billing and can never be registered again.',
         );
 
         TransactionTypeNames::of($type);
@@ -116,7 +126,7 @@ final class TransactionTypeNamesTest extends TestCase
         self::assertSame(TransactionTypeNames::default(), TransactionTypeNames::default());
         self::assertNotSame($before, TransactionTypeNames::default());
 
-        $this->expectException(UnsupportedTransactionType::class);
+        $this->expectException(LedgerUnsupportedTransactionType::class);
 
         $before->named('x_incentive');
     }
@@ -124,15 +134,13 @@ final class TransactionTypeNamesTest extends TestCase
     #[Test]
     public function registeringTheSameTypesAgainChangesNothing(): void
     {
-        $core = Iter\count(self::coreNames());
-
         TransactionTypeNames::register(self::typeNamed('x_incentive'), self::otherTypeNamed('x_bonus'));
         TransactionTypeNames::register(self::typeNamed('x_incentive'));
         TransactionTypeNames::register(self::typeNamed('x_incentive'), self::otherTypeNamed('x_bonus'));
 
         self::assertSame('x_incentive', TransactionTypeNames::default()->named('x_incentive')->wireName());
         self::assertSame('x_bonus', TransactionTypeNames::default()->named('x_bonus')->wireName());
-        self::assertCount($core + 2, self::namesIn(TransactionTypeNames::default()));
+        self::assertSame('application', TransactionTypeRegistry::global()->ownerOf('x_incentive'));
     }
 
     #[Test]
@@ -154,7 +162,7 @@ final class TransactionTypeNamesTest extends TestCase
         self::assertSame('x_incentive', $extended->named('x_incentive')->wireName());
         self::assertInstanceOf(Charge::class, $extended->named('charge'));
 
-        $this->expectException(UnsupportedTransactionType::class);
+        $this->expectException(LedgerUnsupportedTransactionType::class);
 
         $base->named('x_incentive');
     }
@@ -166,12 +174,7 @@ final class TransactionTypeNamesTest extends TestCase
     {
         yield 'a plain name' => ['incentive_paid'];
         yield 'a core name' => ['charge'];
-        yield 'the prefix alone' => ['x_'];
         yield 'the prefix in the middle' => ['my_x_incentive'];
-        yield 'upper case after the prefix' => ['x_Incentive'];
-        yield 'a doubled underscore after the prefix' => ['x__incentive'];
-        yield 'a trailing newline' => ["x_incentive\n"];
-        yield 'leading text' => [' x_incentive'];
     }
 
     #[Test]
@@ -183,9 +186,34 @@ final class TransactionTypeNamesTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage(
-            "Transaction type wire name \"{$name}\" for "
-            . $type::class
-            . ' must be a lower_snake_case name starting with "x_".',
+            "Transaction type wire name \"{$name}\" for " . $type::class . ' must start with "x_"',
+        );
+
+        TransactionTypeNames::default()->extend($type);
+    }
+
+    /**
+     * @return iterable<string, array{non-empty-string}>
+     */
+    public static function malformedNamesAfterThePrefix(): iterable
+    {
+        yield 'the prefix alone' => ['x_'];
+        yield 'upper case after the prefix' => ['x_Incentive'];
+        yield 'a doubled underscore after the prefix' => ['x__incentive'];
+        yield 'a trailing newline' => ["x_incentive\n"];
+        yield 'leading text' => [' x_incentive'];
+    }
+
+    #[Test]
+    #[DataProvider('malformedNamesAfterThePrefix')]
+    public function aTypeYouAddMustBeLowerSnakeCaseAfterThePrefix(string $name): void
+    {
+        /** @var non-empty-string $name */
+        $type = self::typeNamed($name);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            "Transaction type wire name \"{$name}\" for " . $type::class . ' must be a lower_snake_case name.',
         );
 
         TransactionTypeNames::default()->extend($type);
@@ -205,7 +233,7 @@ final class TransactionTypeNamesTest extends TestCase
     public function aTypeYouAddCannotBeRegisteredUnderASecondName(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage(' is registered more than once.');
+        $this->expectExceptionMessage(' is registered more than once, under "x_incentive" and "x_bonus".');
 
         TransactionTypeNames::register(self::typeNamed('x_incentive'));
         TransactionTypeNames::register(self::typeNamed('x_bonus'));
@@ -223,6 +251,87 @@ final class TransactionTypeNamesTest extends TestCase
         );
 
         TransactionTypeNames::of(new ChargeOrCredit());
+    }
+
+    #[Test]
+    public function aTypeYouRegisterCannotBothRecordAndReverseASupply(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('implements both RecordsSupply and ReversesSupply');
+
+        TransactionTypeNames::register(new ChargeOrCredit());
+    }
+
+    /**
+     * Only a type carrying both markers is refused: one that only adds to a supply,
+     * or only undoes part of one, is an ordinary taxable type.
+     */
+    #[Test]
+    public function aTypeThatOnlyRecordsOrOnlyReversesASupplyIsAccepted(): void
+    {
+        $names = TransactionTypeNames::of(new AdditionalCharge())->extend(new PriceMatchCredit());
+
+        self::assertInstanceOf(AdditionalCharge::class, $names->named('additional_charge'));
+        self::assertInstanceOf(PriceMatchCredit::class, $names->named('x_price_match_credit'));
+    }
+
+    #[Test]
+    public function aTypeYouExtendWithCannotBothRecordAndReverseASupply(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('implements both RecordsSupply and ReversesSupply');
+
+        TransactionTypeNames::default()->extend(new ChargeOrCredit());
+    }
+
+    /**
+     * Composer's autoloader registers billing's types, but a registry that lost
+     * them (a test that replaced it, say) must not leave billing unable to read
+     * its own facts.
+     */
+    #[Test]
+    public function theDefaultRegistryRegistersBillingsTypesWhenTheLedgerHoldsNone(): void
+    {
+        self::forgetEveryTransactionType();
+
+        self::assertInstanceOf(Charge::class, TransactionTypeNames::default()->named('charge'));
+        self::assertSame(BillingTransactionTypes::NAME, TransactionTypeRegistry::global()->ownerOf('charge'));
+    }
+
+    /**
+     * Billing's retired names have to be in the registry before yours are checked
+     * against them.
+     */
+    #[Test]
+    public function registeringATypeRegistersBillingsTypesFirst(): void
+    {
+        self::forgetEveryTransactionType();
+
+        TransactionTypeNames::register(self::typeNamed('x_incentive'));
+
+        self::assertSame(BillingTransactionTypes::NAME, TransactionTypeRegistry::global()->ownerOf('adjustment'));
+    }
+
+    /**
+     * A type registered with the ledger directly, without billing's posting
+     * contract, can be stored by the ledger but never posted by billing.
+     */
+    #[Test]
+    public function aNameHeldByATypeWithoutBillingsContractIsRefused(): void
+    {
+        $type = self::ledgerOnlyTypeNamed('x_ledger_only');
+        TransactionTypeRegistry::registerApplication(new BillingTransactionCodec(), $type);
+
+        $this->expectException(UnsupportedTransactionType::class);
+        $this->expectExceptionMessage(
+            'Transaction type '
+            . $type::class
+            . ' under the wire name "x_ledger_only" does not implement '
+            . TransactionType::class
+            . ', so billing cannot post or store a fact of it.',
+        );
+
+        TransactionTypeNames::default()->named('x_ledger_only');
     }
 
     #[Test]
@@ -294,7 +403,7 @@ final class TransactionTypeNamesTest extends TestCase
     #[Test]
     public function anUnregisteredNameFailsFastNamingWhatWasAskedFor(): void
     {
-        $this->expectException(UnsupportedTransactionType::class);
+        $this->expectException(LedgerUnsupportedTransactionType::class);
         $this->expectExceptionMessage('No transaction type is registered under the wire name "gamma".');
 
         TransactionTypeNames::of(self::typeNamed('alpha'))->named('gamma');
@@ -313,7 +422,7 @@ final class TransactionTypeNamesTest extends TestCase
     {
         $type = self::typeNamed('gamma');
 
-        $this->expectException(UnsupportedTransactionType::class);
+        $this->expectException(LedgerUnsupportedTransactionType::class);
         $this->expectExceptionMessage(
             'Transaction type '
             . $type::class
@@ -334,7 +443,7 @@ final class TransactionTypeNamesTest extends TestCase
         $registered = self::typeNamed('alpha');
         $impostor = self::otherTypeNamed('alpha');
 
-        $this->expectException(UnsupportedTransactionType::class);
+        $this->expectException(LedgerUnsupportedTransactionType::class);
         $this->expectExceptionMessage(
             'Transaction type '
             . $impostor::class
@@ -349,7 +458,7 @@ final class TransactionTypeNamesTest extends TestCase
     #[Test]
     public function anEmptyRegistryResolvesNothing(): void
     {
-        $this->expectException(UnsupportedTransactionType::class);
+        $this->expectException(LedgerUnsupportedTransactionType::class);
 
         TransactionTypeNames::of()->named('alpha');
     }
@@ -387,7 +496,7 @@ final class TransactionTypeNamesTest extends TestCase
     public function oneTypeClassRegisteredTwiceIsRefusedEvenUnderDifferentNames(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage(' is registered more than once.');
+        $this->expectExceptionMessage(' is registered more than once, under "alpha" and "beta".');
 
         TransactionTypeNames::of(self::typeNamed('alpha'), self::typeNamed('beta'));
     }
@@ -400,7 +509,11 @@ final class TransactionTypeNamesTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage(
-            'Transaction type wire name "alpha" is claimed by both ' . $first::class . ' and ' . $second::class . '.',
+            'Transaction type wire name "alpha" is claimed by both '
+            . $first::class
+            . ' (joelbutcher/billing) and '
+            . $second::class
+            . ' (joelbutcher/billing).',
         );
 
         TransactionTypeNames::of($first, $second);
@@ -409,16 +522,9 @@ final class TransactionTypeNamesTest extends TestCase
     /** @return list<string> */
     private static function coreNames(): array
     {
-        return self::namesIn(TransactionTypeNames::default());
-    }
-
-    /** @return list<string> */
-    private static function namesIn(TransactionTypeNames $names): array
-    {
-        /** @var array<string, TransactionType> $types */
-        $types = new ReflectionProperty(TransactionTypeNames::class, 'types')->getValue($names);
-
-        return Vec\keys($types);
+        return Vec\map(BillingTransactionTypes::shipped()->types(), static fn(
+            TransactionType $type,
+        ): string => $type->wireName());
     }
 
     /**
@@ -477,6 +583,31 @@ final class TransactionTypeNamesTest extends TestCase
             public function forwardPair(PostingContext $context): AccountPair
             {
                 throw new LogicException('A registry fixture is never posted.');
+            }
+        };
+    }
+
+    /**
+     * A type with only the ledger's contract: no accounts to post to.
+     *
+     * @param non-empty-string $wireName
+     */
+    private static function ledgerOnlyTypeNamed(string $wireName): LedgerTransactionType
+    {
+        return new readonly class($wireName) implements LedgerTransactionType {
+            /** @param non-empty-string $name */
+            public function __construct(
+                private string $name,
+            ) {}
+
+            public function wireName(): string
+            {
+                return $this->name;
+            }
+
+            public function direction(): Direction
+            {
+                return Direction::Forward;
             }
         };
     }

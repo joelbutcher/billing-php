@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Core\Ledger;
 
-use JoelButcher\Billing\Contracts\Ledger\AccountReference;
-use JoelButcher\Billing\Contracts\Ledger\AccountType;
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\AccountReference;
+use JoelButcher\Ledger\Contracts\AccountType;
+use JoelButcher\Ledger\Core\AccountCode;
 
 final readonly class DefaultChartOfAccounts implements ChartOfAccounts
 {

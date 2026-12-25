@@ -11,33 +11,33 @@ use EventSauce\EventSourcing\EventSourcedAggregateRootRepository;
 use EventSauce\EventSourcing\InMemoryMessageRepository;
 use EventSauce\EventSourcing\Message;
 use InvalidArgumentException;
-use JoelButcher\Billing\Contracts\Ledger\JournalLine;
-use JoelButcher\Billing\Contracts\Ledger\LedgerId;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
-use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\DefaultPostingPolicy;
-use JoelButcher\Billing\Core\Ledger\Events\TransactionRecorded;
 use JoelButcher\Billing\Core\Ledger\TransactionTypeNames;
-use JoelButcher\Billing\Infra\Ledger\Ledger;
 use JoelButcher\Billing\Infra\Shared\BillingClassNames;
 use JoelButcher\Billing\Testing\Scenario\AggregateScenario;
 use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\ChargeOrCredit;
 use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\JsonRoundTripMessageRepository;
 use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\LenderIncentive;
 use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\PriceMatchCredit;
+use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\ResetsTransactionTypes;
+use JoelButcher\Ledger\Contracts\JournalLine;
+use JoelButcher\Ledger\Contracts\LedgerId;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
+use JoelButcher\Ledger\Contracts\UnsupportedTransactionType as LedgerUnsupportedTransactionType;
+use JoelButcher\Ledger\Core\Events\TransactionRecorded;
+use JoelButcher\Ledger\Infra\Ledger;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psl\Vec;
-use ReflectionProperty;
 
 /**
  * A type of your own, registered at boot, is recorded by the ledger with its provenance
@@ -48,10 +48,12 @@ final class ConsumerTransactionTypeTest extends TestCase
 {
     private const int AT = 1_772_359_200;
 
+    use ResetsTransactionTypes;
+
     #[\Override]
     protected function tearDown(): void
     {
-        new ReflectionProperty(TransactionTypeNames::class, 'default')->setValue(null, null);
+        self::resetTransactionTypes();
     }
 
     #[Test]
@@ -119,7 +121,7 @@ final class ConsumerTransactionTypeTest extends TestCase
         }
 
         // Nothing was registered, so the name cannot be read back.
-        $this->expectException(UnsupportedTransactionType::class);
+        $this->expectException(LedgerUnsupportedTransactionType::class);
         $this->expectExceptionMessage('No transaction type is registered under the wire name "x_charge_or_credit".');
 
         TransactionTypeNames::default()->named('x_charge_or_credit');
@@ -136,7 +138,10 @@ final class ConsumerTransactionTypeTest extends TestCase
         )->when(static fn(Ledger $ledger) => $ledger->recordTransaction($incentive, new DefaultPostingPolicy()->post(
             $incentive,
             new DefaultChartOfAccounts(),
-        )))->thenFailsWith(UnsupportedTransactionType::class, 'its wire name "x_lender_incentive" is not registered');
+        )))->thenFailsWith(
+            LedgerUnsupportedTransactionType::class,
+            'its wire name "x_lender_incentive" is not registered',
+        );
     }
 
     /**
@@ -179,6 +184,8 @@ final class ConsumerTransactionTypeTest extends TestCase
             $event = $message->payload();
 
             if ($event instanceof TransactionRecorded) {
+                self::assertInstanceOf(Transaction::class, $event->transaction);
+
                 return $event->transaction;
             }
         }

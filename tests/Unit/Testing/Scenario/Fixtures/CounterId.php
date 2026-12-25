@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Tests\Unit\Testing\Scenario\Fixtures;
 
-use JoelButcher\Billing\Contracts\Shared\AggregateRootIdentifier;
+use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 
 /**
  * Identity for the {@see Counter} fixture aggregate used to exercise the

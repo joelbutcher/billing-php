@@ -4,14 +4,16 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Tests\Unit\Ledger;
 
-use InvalidArgumentException;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
+use JoelButcher\Ledger\Contracts\Provenance;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(Provenance::class)]
+/**
+ * Billing's provenance kinds. The value object itself is the ledger's, and its
+ * own suite covers it; what billing owns is the stored value of each kind.
+ */
 #[CoversClass(ProvenanceType::class)]
 final class ProvenanceTest extends TestCase
 {
@@ -28,46 +30,12 @@ final class ProvenanceTest extends TestCase
     }
 
     #[Test]
-    public function itExposesItsTypeAndReference(): void
+    public function aKindIsStoredAsItsValueAndComparedAsItself(): void
     {
-        $provenance = new Provenance(ProvenanceType::Payment, 'pay_123');
+        $provenance = new Provenance(ProvenanceType::LenderStatement, 'stmt-1');
 
-        self::assertSame(ProvenanceType::Payment, $provenance->type);
-        self::assertSame('pay_123', $provenance->reference);
-    }
-
-    #[Test]
-    public function itRejectsAnEmptyReference(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        new Provenance(ProvenanceType::Payment, '');
-    }
-
-    #[Test]
-    public function itIsEqualWhenTypeAndReferenceMatch(): void
-    {
-        self::assertTrue(new Provenance(ProvenanceType::Payment, 'pay_123')->equals(new Provenance(
-            ProvenanceType::Payment,
-            'pay_123',
-        )));
-    }
-
-    #[Test]
-    public function itDiffersWhenTheTypeDiffers(): void
-    {
-        self::assertFalse(new Provenance(ProvenanceType::Payment, 'x')->equals(new Provenance(
-            ProvenanceType::Refund,
-            'x',
-        )));
-    }
-
-    #[Test]
-    public function itDiffersWhenTheReferenceDiffers(): void
-    {
-        self::assertFalse(new Provenance(ProvenanceType::Payment, 'a')->equals(new Provenance(
-            ProvenanceType::Payment,
-            'b',
-        )));
+        self::assertSame('lender_statement', $provenance->type);
+        self::assertTrue($provenance->is(ProvenanceType::LenderStatement));
+        self::assertFalse($provenance->is(ProvenanceType::Settlement));
     }
 }

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Tests\Unit\CustomerBalance;
 
 use JoelButcher\Billing\Contracts\CustomerBalance\WithdrawalId;
-use JoelButcher\Billing\Contracts\Shared\Identifier;
+use JoelButcher\Ledger\Contracts\Shared\Identifier;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;

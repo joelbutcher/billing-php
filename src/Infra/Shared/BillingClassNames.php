@@ -18,6 +18,9 @@ use JoelButcher\Billing\Core\Settlement\SettlementEventNames;
 use JoelButcher\Billing\Core\Shared\ClassNameMaps;
 use JoelButcher\Billing\Core\Shared\EventNames;
 use JoelButcher\Billing\Core\Shared\IdentifierNames;
+use JoelButcher\Ledger\Core\LedgerEventNames as LedgerOwnEventNames;
+use JoelButcher\Ledger\Core\LedgerIdentifierNames;
+use JoelButcher\Ledger\Infra\LedgerAggregateRootNames;
 
 /**
  * The one class-name inflector for everything the package writes into stored messages.
@@ -39,12 +42,21 @@ use JoelButcher\Billing\Core\Shared\IdentifierNames;
  * $serializer = new ConstructingMessageSerializer($inflector);
  * ```
  *
+ * The ledger's own names (`billing.ledger.*`, `billing.ledger_id`, `billing.ledger`) come from
+ * joelbutcher/ledger, which owns their format and takes the prefix: billing passes {@see PREFIX}.
+ *
  * Building it validates the whole catalogue and throws `InvalidArgumentException` on a malformed
  * event name, a class mapped twice or a name claimed twice. To add classes of your own, merge
  * {@see self::map()} with yours through {@see ClassNameMaps::merge()}.
  */
 final class BillingClassNames
 {
+    /**
+     * The prefix billing hands the ledger for its stored names. Frozen: every ledger stream billing has
+     * written is stored under it.
+     */
+    public const string PREFIX = 'billing';
+
     /**
      * Every class the package stores, mapped to its permanent name.
      *
@@ -59,13 +71,16 @@ final class BillingClassNames
                 RefundsEventNames::MAP,
                 AllocationEventNames::MAP,
                 CustomerBalanceEventNames::MAP,
+                LedgerOwnEventNames::under(self::PREFIX),
                 LedgerEventNames::MAP,
                 LenderAdvanceEventNames::MAP,
                 LenderStatementEventNames::MAP,
                 SettlementEventNames::MAP,
             ),
             IdentifierNames::MAP,
+            LedgerIdentifierNames::under(self::PREFIX),
             AggregateRootNames::MAP,
+            LedgerAggregateRootNames::under(self::PREFIX),
         );
     }
 

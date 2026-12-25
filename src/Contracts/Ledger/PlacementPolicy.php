@@ -6,6 +6,8 @@ namespace JoelButcher\Billing\Contracts\Ledger;
 
 use Brick\DateTime\Instant;
 use JoelButcher\Billing\Contracts\Ordering\OrderTotals;
+use JoelButcher\Ledger\Contracts\JournalEntry;
+use JoelButcher\Ledger\Contracts\JournalSource;
 use Superscript\Monads\Option\Option;
 
 /**

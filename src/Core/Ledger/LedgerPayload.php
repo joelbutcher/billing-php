@@ -4,57 +4,30 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Core\Ledger;
 
-use JoelButcher\Billing\Contracts\Ledger\AccountingPeriod;
-use JoelButcher\Billing\Contracts\Ledger\AccountReference;
-use JoelButcher\Billing\Contracts\Ledger\AccountType;
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
-use JoelButcher\Billing\Contracts\Ledger\JournalLine;
-use JoelButcher\Billing\Contracts\Ledger\JournalSide;
-use JoelButcher\Billing\Contracts\Ledger\JournalSource;
-use JoelButcher\Billing\Contracts\Ledger\JournalSourceType;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\TaxSettlement;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
-use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
-use JoelButcher\Billing\Core\Ordering\OrderingPayloads;
 use JoelButcher\Billing\Core\Shared\PayloadValues;
-use Psl\Collection\Vector;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\UnsupportedTransactionType;
+use JoelButcher\Ledger\Core\LedgerPayload as LedgerPayloads;
 use Psl\Type;
 use Psl\Vec;
 
 /**
- * The wire shapes for Ledger value objects inside event payloads, the ledger's
- * counterpart to {@see PayloadValues} (which it uses for `Money` and `Instant`).
+ * The wire shapes billing adds to the ledger's own: transaction facts, external
+ * references, provenance and agency tax routing inside event payloads. The
+ * journal, account and period shapes belong to the ledger
+ * ({@see LedgerPayloads}), and `Money` and `Instant` to {@see PayloadValues}.
  *
- * Every ledger event encodes its value objects through these helpers. The shapes
- * are written into stored events, so they are permanent, and one encoding per
- * type is what keeps history readable.
+ * The shapes are written into stored events, so they are permanent, and one
+ * encoding per type is what keeps history readable.
  */
 final class LedgerPayload
 {
-    /**
-     * @return array{label: non-empty-string, closes_at: array{second: int, nano: int}}
-     */
-    public static function accountingPeriod(AccountingPeriod $period): array
-    {
-        return ['label' => $period->label, 'closes_at' => PayloadValues::instant($period->closesAt)];
-    }
-
-    public static function accountingPeriodFrom(mixed $payload): AccountingPeriod
-    {
-        $data = self::fields($payload);
-
-        return new AccountingPeriod(
-            Type\non_empty_string()->coerce($data['label'] ?? null),
-            PayloadValues::instantFrom($data['closes_at'] ?? null),
-        );
-    }
-
     /**
      * @return array{provider: non-empty-string, type: string, id: string}
      */
@@ -79,57 +52,32 @@ final class LedgerPayload
      */
     public static function provenance(Provenance $provenance): array
     {
-        return ['type' => $provenance->type->value, 'reference' => $provenance->reference];
+        return LedgerPayloads::provenance($provenance);
     }
 
+    /**
+     * Reads {@see provenance()} back. The ledger accepts any lower_snake_case kind;
+     * billing reads only its own {@see ProvenanceType} values, as it always has, so
+     * a stored kind billing never wrote fails to decode rather than replaying as a
+     * fact no billing context produced.
+     *
+     * @throws \ValueError when the stored kind is not a {@see ProvenanceType} value
+     */
     public static function provenanceFrom(mixed $payload): Provenance
     {
-        $data = self::fields($payload);
+        $provenance = LedgerPayloads::provenanceFrom($payload);
 
-        return new Provenance(
-            ProvenanceType::from(Type\non_empty_string()->coerce($data['type'] ?? null)),
-            Type\non_empty_string()->coerce($data['reference'] ?? null),
-        );
+        return new Provenance(ProvenanceType::from($provenance->type), $provenance->reference);
     }
 
     /**
-     * @return array{type: non-empty-string, reference: non-empty-string}
-     */
-    public static function journalSource(JournalSource $source): array
-    {
-        return ['type' => $source->type->value, 'reference' => $source->reference];
-    }
-
-    public static function journalSourceFrom(mixed $payload): JournalSource
-    {
-        $data = self::fields($payload);
-        $reference = Type\non_empty_string()->coerce($data['reference'] ?? null);
-
-        return match (JournalSourceType::from(Type\non_empty_string()->coerce($data['type'] ?? null))) {
-            JournalSourceType::Transaction => JournalSource::fromTransaction(TransactionId::fromString($reference)),
-            JournalSourceType::Event => JournalSource::fromEvent($reference),
-        };
-    }
-
-    /**
-     * @return array{type: non-empty-string, code: non-empty-string}
-     */
-    public static function accountReference(AccountReference $account): array
-    {
-        return ['type' => $account->type->value, 'code' => $account->code];
-    }
-
-    public static function accountReferenceFrom(mixed $payload): AccountReference
-    {
-        $data = self::fields($payload);
-
-        return new AccountReference(
-            AccountType::from(Type\non_empty_string()->coerce($data['type'] ?? null)),
-            Type\non_empty_string()->coerce($data['code'] ?? null),
-        );
-    }
-
-    /**
+     * A transaction fact in the shape billing stores it, inside
+     * `billing.ledger.transaction_recorded` and the events that embed a fact
+     * (`billing.settlement.fee_recorded`, `billing.settlement.payout_recorded`,
+     * `billing.lender_statement.net_recorded`). {@see BillingTransactionCodec}
+     * writes it; this resolves the wire name first, so a type that would not replay
+     * as itself is refused here too.
+     *
      * @return array{
      *     id: non-empty-string,
      *     type: non-empty-string,
@@ -143,105 +91,30 @@ final class LedgerPayload
      *     }>,
      * }
      *
-     * `taxes` is written only when the fact carries a breakdown, in the same shape
-     * `billing.order.placed` and `billing.order.netted_to_credit` store
-     * ({@see OrderingPayloads::taxBreakdown()}). An untaxed fact has no `taxes`
-     * key, and a stored payload with no key decodes to no breakdown.
-     *
      * @throws UnsupportedTransactionType when the type would not replay as itself — its wire name is
      *     unregistered or belongs to another type (programmer error; see {@see TransactionTypeNames::wireNameOf()})
      */
     public static function transaction(Transaction $transaction): array
     {
-        $payload = [
-            'id' => $transaction->id->value,
-            'type' => TransactionTypeNames::default()->wireNameOf($transaction->type),
-            'money' => PayloadValues::money($transaction->money),
-            'external_ref' => self::externalRef($transaction->externalRef),
-            'provenance' => self::provenance($transaction->provenance),
-            'occurred_at' => PayloadValues::instant($transaction->occurredAt),
-        ];
-
-        if ($transaction->taxes !== []) {
-            $payload['taxes'] = OrderingPayloads::taxBreakdown($transaction->taxes);
-        }
-
-        return $payload;
-    }
-
-    public static function transactionFrom(mixed $payload): Transaction
-    {
-        $data = self::fields($payload);
-
-        return new Transaction(
-            TransactionId::fromString(Type\non_empty_string()->coerce($data['id'] ?? null)),
-            TransactionTypeNames::default()->named(Type\non_empty_string()->coerce($data['type'] ?? null)),
-            PayloadValues::moneyFrom($data['money'] ?? null),
-            self::externalRefFrom($data['external_ref'] ?? null),
-            self::provenanceFrom($data['provenance'] ?? null),
-            PayloadValues::instantFrom($data['occurred_at'] ?? null),
-            OrderingPayloads::taxBreakdownFrom($data['taxes'] ?? []),
+        return new BillingTransactionCodec()->encode(
+            $transaction,
+            TransactionTypeNames::default()->wireNameOf($transaction->type),
         );
     }
 
     /**
-     * @return array{
-     *     account: array{type: non-empty-string, code: non-empty-string},
-     *     amount: array{amount: non-empty-string, currency: non-empty-string},
-     *     side: non-empty-string,
-     * }
+     * Reads {@see transaction()} back, resolving the stored wire name through
+     * {@see TransactionTypeNames::default()}.
+     *
+     * @throws UnsupportedTransactionType when no type is registered under the stored name (programmer error)
      */
-    public static function journalLine(JournalLine $line): array
-    {
-        return [
-            'account' => self::accountReference($line->account),
-            'amount' => PayloadValues::money($line->amount),
-            'side' => $line->side->value,
-        ];
-    }
-
-    public static function journalLineFrom(mixed $payload): JournalLine
+    public static function transactionFrom(mixed $payload): Transaction
     {
         $data = self::fields($payload);
 
-        $account = self::accountReferenceFrom($data['account'] ?? null);
-        $amount = PayloadValues::moneyFrom($data['amount'] ?? null);
-
-        return match (JournalSide::from(Type\non_empty_string()->coerce($data['side'] ?? null))) {
-            JournalSide::Debit => JournalLine::debit($account, $amount),
-            JournalSide::Credit => JournalLine::credit($account, $amount),
-        };
-    }
-
-    /**
-     * @return array{
-     *     source: array{type: non-empty-string, reference: non-empty-string},
-     *     occurred_at: array{second: int, nano: int},
-     *     lines: list<array{
-     *         account: array{type: non-empty-string, code: non-empty-string},
-     *         amount: array{amount: non-empty-string, currency: non-empty-string},
-     *         side: non-empty-string,
-     *     }>,
-     * }
-     */
-    public static function journalEntry(JournalEntry $entry): array
-    {
-        return [
-            'source' => self::journalSource($entry->source),
-            'occurred_at' => PayloadValues::instant($entry->occurredAt),
-            'lines' => Vec\map($entry->lines, static fn(JournalLine $line): array => self::journalLine($line)),
-        ];
-    }
-
-    public static function journalEntryFrom(mixed $payload): JournalEntry
-    {
-        $data = self::fields($payload);
-        $lines = Type\vec(Type\mixed())->coerce($data['lines'] ?? null);
-
-        return JournalEntry::of(
-            self::journalSourceFrom($data['source'] ?? null),
-            PayloadValues::instantFrom($data['occurred_at'] ?? null),
-            new Vector(Vec\map($lines, static fn(mixed $line): JournalLine => self::journalLineFrom($line))),
+        return new BillingTransactionCodec()->decode(
+            $data,
+            TransactionTypeNames::default()->named(Type\non_empty_string()->coerce($data['type'] ?? null)),
         );
     }
 

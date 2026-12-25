@@ -6,11 +6,8 @@ namespace JoelButcher\Billing\Tests\Contract\Settlement;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
-use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
 use JoelButcher\Billing\Contracts\Settlement\ReconciliationFacts;
 use JoelButcher\Billing\Contracts\Settlement\SettlementDiscrepancyKind;
 use JoelButcher\Billing\Contracts\Settlement\SettlementId;
@@ -25,10 +22,13 @@ use JoelButcher\Billing\Core\Settlement\SettlementReconciliation;
 use JoelButcher\Billing\Core\Settlement\SettlementReconciliationResult;
 use JoelButcher\Billing\Testing\InMemory\SequentialIdGenerator;
 use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\LenderIncentive;
+use JoelButcher\Billing\Tests\Contract\Ledger\Fixtures\ResetsTransactionTypes;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
+use JoelButcher\Ledger\Contracts\UnsupportedTransactionType;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use ReflectionProperty;
 
 /**
  * A transaction of a type you registered yourself settles like a shipped one: a report line
@@ -40,10 +40,12 @@ final class ConsumerTransactionTypeSettlementTest extends TestCase
 {
     private const int SETTLED_AT = 1_750_000_000;
 
+    use ResetsTransactionTypes;
+
     #[\Override]
     protected function tearDown(): void
     {
-        new ReflectionProperty(TransactionTypeNames::class, 'default')->setValue(null, null);
+        self::resetTransactionTypes();
     }
 
     #[Test]
@@ -81,7 +83,7 @@ final class ConsumerTransactionTypeSettlementTest extends TestCase
             $replayed->transaction->expect('an unsettled-transaction discrepancy carries it')->type,
         );
 
-        new ReflectionProperty(TransactionTypeNames::class, 'default')->setValue(null, null);
+        self::resetTransactionTypes();
 
         $this->expectException(UnsupportedTransactionType::class);
         $this->expectExceptionMessage('No transaction type is registered under the wire name "x_lender_incentive".');

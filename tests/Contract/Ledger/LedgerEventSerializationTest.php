@@ -6,24 +6,20 @@ namespace JoelButcher\Billing\Tests\Contract\Ledger;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
-use EventSauce\EventSourcing\ExplicitlyMappedClassNameInflector;
 use EventSauce\EventSourcing\Header;
 use EventSauce\EventSourcing\Message;
 use EventSauce\EventSourcing\Serialization\ConstructingMessageSerializer;
-use JoelButcher\Billing\Contracts\Ledger\AccountingPeriod;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\CreditNote;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
-use JoelButcher\Billing\Core\Ledger\Events\AccountingPeriodClosed;
-use JoelButcher\Billing\Core\Ledger\Events\TransactionRecorded;
-use JoelButcher\Billing\Core\Ledger\LedgerEventNames;
-use JoelButcher\Billing\Core\Shared\EventNames;
+use JoelButcher\Billing\Infra\Shared\BillingClassNames;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
+use JoelButcher\Ledger\Core\Events\TransactionRecorded;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -35,9 +31,7 @@ final class LedgerEventSerializationTest extends TestCase
     #[Test]
     public function ledgerEventsSerializeUnderTheirStableNamesAndRoundTrip(): void
     {
-        $serializer = new ConstructingMessageSerializer(new ExplicitlyMappedClassNameInflector(EventNames::merge(
-            LedgerEventNames::MAP,
-        )));
+        $serializer = new ConstructingMessageSerializer(BillingClassNames::inflector());
         $event = new TransactionRecorded(
             new Transaction(
                 TransactionId::fromString('txn-1'),
@@ -61,6 +55,7 @@ final class LedgerEventSerializationTest extends TestCase
         $roundTripped = $serializer->unserializePayload($serialized)->payload();
 
         self::assertInstanceOf(TransactionRecorded::class, $roundTripped);
+        self::assertInstanceOf(Transaction::class, $roundTripped->transaction);
         self::assertTrue($roundTripped->transaction->money->isEqualTo(Money::of('42.00', 'GBP')));
         self::assertTrue($roundTripped->transaction->id->equals(TransactionId::fromString('txn-1')));
     }
@@ -99,9 +94,7 @@ final class LedgerEventSerializationTest extends TestCase
     #[DataProvider('storedTransactionBytes')]
     public function aRecordedTransactionStoresItsTaxBreakdownOnlyWhenItHasOne(array $taxes, array $bytes): void
     {
-        $serializer = new ConstructingMessageSerializer(new ExplicitlyMappedClassNameInflector(EventNames::merge(
-            LedgerEventNames::MAP,
-        )));
+        $serializer = new ConstructingMessageSerializer(BillingClassNames::inflector());
         $event = new TransactionRecorded(
             new Transaction(
                 TransactionId::fromString('txn-3'),
@@ -122,27 +115,8 @@ final class LedgerEventSerializationTest extends TestCase
         $roundTripped = $serializer->unserializePayload($serialized)->payload();
 
         self::assertInstanceOf(TransactionRecorded::class, $roundTripped);
+        self::assertInstanceOf(Transaction::class, $roundTripped->transaction);
         self::assertEquals($taxes, $roundTripped->transaction->taxes);
         self::assertSame($bytes, $roundTripped->toPayload());
-    }
-
-    #[Test]
-    public function anAccountingPeriodCloseSerializesUnderItsStableNameAndRoundTrips(): void
-    {
-        $serializer = new ConstructingMessageSerializer(new ExplicitlyMappedClassNameInflector(EventNames::merge(
-            LedgerEventNames::MAP,
-        )));
-        $event = new AccountingPeriodClosed(new AccountingPeriod('2026-01', Instant::of(1_767_225_600)));
-
-        /** @var array{headers: array<string, mixed>, payload: array<string, mixed>} $serialized */
-        $serialized = $serializer->serializeMessage(new Message($event));
-
-        self::assertSame('billing.ledger.accounting_period_closed', $serialized['headers'][Header::EVENT_TYPE] ?? null);
-
-        $roundTripped = $serializer->unserializePayload($serialized)->payload();
-
-        self::assertInstanceOf(AccountingPeriodClosed::class, $roundTripped);
-        self::assertSame('2026-01', $roundTripped->period->label);
-        self::assertTrue($roundTripped->period->closesAt->isEqualTo(Instant::of(1_767_225_600)));
     }
 }

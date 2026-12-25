@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Tests\Unit\Allocation;
 
 use JoelButcher\Billing\Contracts\Allocation\AllocationId;
-use JoelButcher\Billing\Contracts\Shared\AggregateRootIdentifier;
+use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;

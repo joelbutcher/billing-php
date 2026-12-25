@@ -6,10 +6,8 @@ namespace JoelButcher\Billing\Core\Payments;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Chargeback;
@@ -20,6 +18,8 @@ use JoelButcher\Billing\Core\Payments\Event\PaymentCaptured;
 use JoelButcher\Billing\Core\Payments\Event\PaymentConfirmed;
 use JoelButcher\Billing\Core\Payments\Event\PaymentDisputed;
 use JoelButcher\Billing\Core\Payments\Event\PaymentDisputeFeeCharged;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Builds the ledger {@see Transaction} for each Payments event that moves money:

@@ -7,10 +7,10 @@ namespace JoelButcher\Billing\Contracts\Refunds;
 use Brick\DateTime\Instant;
 use EventSauce\EventSourcing\AggregateRoot;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ports\Gateway\GatewayAck;
 use JoelButcher\Billing\Contracts\Ports\Gateway\GatewayError;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Superscript\Monads\Option\Option;
 
 /**

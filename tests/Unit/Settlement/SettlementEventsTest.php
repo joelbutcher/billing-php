@@ -7,10 +7,8 @@ namespace JoelButcher\Billing\Tests\Unit\Settlement;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use InvalidArgumentException;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Fee;
@@ -28,6 +26,8 @@ use JoelButcher\Billing\Core\Settlement\Event\SettlementFeeRecorded;
 use JoelButcher\Billing\Core\Settlement\Event\SettlementLineMatched;
 use JoelButcher\Billing\Core\Settlement\Event\SettlementPayoutRecorded;
 use JoelButcher\Billing\Core\Settlement\Event\SettlementReportIngested;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -128,7 +128,7 @@ final class SettlementEventsTest extends TestCase
 
         self::assertTrue($restored->transaction->equals($event->transaction));
         self::assertTrue($restored->transaction->money->isEqualTo($this->gbp('3.00')));
-        self::assertSame(ProvenanceType::Settlement, $restored->transaction->provenance->type);
+        self::assertSame(ProvenanceType::Settlement->value, $restored->transaction->provenance->type);
     }
 
     #[Test]

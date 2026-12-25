@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Ledger;
 
+use JoelButcher\Ledger\Contracts\AccountReference;
+
 /**
  * An {@see AgencyChart} that keeps money held on different bases in different
  * kinds of bank account: money held for customers, money held as a principal's agent,

@@ -6,19 +6,19 @@ namespace JoelButcher\Billing\Tests\Unit\Ledger\TransactionTypes;
 
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
-use JoelButcher\Billing\Contracts\Ledger\AccountPair;
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
 use JoelButcher\Billing\Contracts\Ledger\PayoutBankRouting;
 use JoelButcher\Billing\Contracts\Ledger\PostingContext;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\SingleBank;
+use JoelButcher\Ledger\Contracts\AccountPair;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Builds a {@see PostingContext} over the default chart for a transaction of

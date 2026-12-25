@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\CustomerBalance;
 
-use JoelButcher\Billing\Contracts\Shared\AggregateRootIdentifier;
+use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 
 /**
  * Identifies a customer's balance stream. There is one stream per customer, with

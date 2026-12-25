@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Contracts\Ledger;
 
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\AccountReference;
 
 /**
  * A chart for a business acting as agent: it collects money on a principal's

@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Core\Ledger;
 
-use JoelButcher\Billing\Contracts\Ledger\AccountReference;
-use JoelButcher\Billing\Contracts\Ledger\AccountType;
 use JoelButcher\Billing\Contracts\Ledger\HoldingBasis;
 use JoelButcher\Billing\Contracts\Ledger\HoldingBasisRouting;
 use JoelButcher\Billing\Contracts\Ledger\SegregatedAgencyChart;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\AccountReference;
+use JoelButcher\Ledger\Contracts\AccountType;
+use JoelButcher\Ledger\Core\AccountCode;
 
 /**
  * The shipped {@see SegregatedAgencyChart}: the accounts of

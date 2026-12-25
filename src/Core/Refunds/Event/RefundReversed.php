@@ -6,10 +6,10 @@ namespace JoelButcher\Billing\Core\Refunds\Event;
 
 use Brick\DateTime\Instant;
 use EventSauce\EventSourcing\Serialization\SerializablePayload;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ports\Gateway\GatewayError;
 use JoelButcher\Billing\Core\Refunds\RefundPayloads;
 use JoelButcher\Billing\Core\Shared\PayloadValues;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Type;
 
 /**

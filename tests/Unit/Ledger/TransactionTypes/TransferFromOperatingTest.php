@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Tests\Unit\Ledger\TransactionTypes;
 
-use JoelButcher\Billing\Contracts\Ledger\Direction;
 use JoelButcher\Billing\Contracts\Ledger\HoldingBasis;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\TransferFromOperating;
 use JoelButcher\Billing\Contracts\Ledger\UnroutablePayout;
@@ -12,6 +11,7 @@ use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
 use JoelButcher\Billing\Core\Ledger\AgencyChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\SegregatedAgencyChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\SingleBasis;
+use JoelButcher\Ledger\Contracts\Direction;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;

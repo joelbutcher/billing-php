@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Ledger;
 
-use JoelButcher\Billing\Contracts\Shared\AggregateRootIdentifier;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 
 /**
  * Identifies the stream that holds one principal's terms. There is one stream

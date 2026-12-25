@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Tests\Contract\EventSauce;
 
 use EventSauce\EventSourcing\AggregateRoot;
-use JoelButcher\Billing\Contracts\Shared\AggregateRootIdentifier;
 use JoelButcher\Billing\Core\Shared\IdentifierNames;
 use JoelButcher\Billing\Infra\Shared\AggregateRootNames;
+use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;

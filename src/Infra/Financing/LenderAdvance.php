@@ -11,7 +11,6 @@ use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceAggregateRoot;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
@@ -24,6 +23,7 @@ use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceFunded;
 use JoelButcher\Billing\Core\Financing\Event\LenderAdvanceRefundedToLender;
 use JoelButcher\Billing\Core\Financing\LenderAdvancePolicy;
 use JoelButcher\Billing\Core\Financing\LenderAdvanceTransactionFactory;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Collection\Vector;
 use Psl\Collection\VectorInterface;
 

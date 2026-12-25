@@ -8,10 +8,8 @@ use Brick\DateTime\Instant;
 use Brick\Money\Context\CustomContext;
 use Brick\Money\Money;
 use InvalidArgumentException;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdditionalCharge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
@@ -25,6 +23,8 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\WriteOffReversal;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -78,6 +78,46 @@ final class TransactionTest extends TestCase
         self::assertTrue($transaction->externalRef->equals($this->ref()));
         self::assertTrue($transaction->provenance->equals(new Provenance(ProvenanceType::Payment, 'pay_1')));
         self::assertTrue($transaction->occurredAt->isEqualTo(Instant::of(1_750_000_000)));
+    }
+
+    #[Test]
+    public function itAnswersTheLedgersContractFromItsOwnFields(): void
+    {
+        $transaction = $this->transaction();
+
+        self::assertSame($transaction->id, $transaction->id());
+        self::assertSame($transaction->type, $transaction->type());
+        self::assertSame($transaction->money, $transaction->money());
+        self::assertSame($transaction->occurredAt, $transaction->occurredAt());
+    }
+
+    #[Test]
+    public function anUntaxedFactMovesItsAmountOnEachSide(): void
+    {
+        self::assertTrue($this->transaction()->amountPerSide()->isEqualTo(Money::of('42.00', 'GBP')));
+    }
+
+    #[Test]
+    public function taxTheFactRelievesSplitsItsAmountWithoutAddingToIt(): void
+    {
+        $credit = $this->taxed(new CreditNote(), '120.00', [
+            new TaxTotal('VAT_STD', Money::of('20.00', 'GBP')),
+            new TaxTotal('VAT_RED', Money::of('5.00', 'GBP')),
+        ]);
+
+        self::assertTrue($credit->amountPerSide()->isEqualTo(Money::of('120.00', 'GBP')));
+    }
+
+    #[Test]
+    public function everyCodeTheFactStillOwesIsAddedToEachSide(): void
+    {
+        $credit = $this->taxed(new CreditNote(), '70.00', [
+            new TaxTotal('VAT_STD', Money::of('20.00', 'GBP')),
+            new TaxTotal('VAT_RED', Money::of('-2.38', 'GBP')),
+            new TaxTotal('LEVY', Money::of('-0.62', 'GBP')),
+        ]);
+
+        self::assertTrue($credit->amountPerSide()->isEqualTo(Money::of('73.00', 'GBP')));
     }
 
     #[Test]

@@ -7,7 +7,7 @@ namespace JoelButcher\Billing\Core\Financing\Command;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementFacts;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementReport;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Ingest a translated lender statement as a new LenderStatement aggregate and reconcile

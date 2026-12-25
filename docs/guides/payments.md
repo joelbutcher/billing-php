@@ -389,10 +389,10 @@ You call it from the handler that reacts to the event.
 | `billing.payment.dispute_fee_charged` | `fromDisputeFeeCharged()` | `dispute_fee` | Dr `dispute_fees:{provider}`, Cr `gateway_clearing:{provider}` |
 
 ```php
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\PostingPolicies;
 use JoelButcher\Billing\Core\Payments\PaymentTransactionFactory;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 // $event is the PaymentCaptured payload, $paymentId the stream it was recorded on.
 $transaction = PaymentTransactionFactory::fromCaptured($event, TransactionId::fromString($ids->ulid()), $paymentId);

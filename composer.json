@@ -12,7 +12,8 @@
         "gosuperscript/monads": "^1.3",
         "php-standard-library/php-standard-library": "^6.0",
         "psr/clock": "^1.0",
-        "psr/event-dispatcher": "^1.0"
+        "psr/event-dispatcher": "^1.0",
+        "joelbutcher/ledger": "^0.1"
     },
     "require-dev": {
         "behat/behat": "^3.29",
@@ -34,7 +35,10 @@
     "autoload": {
         "psr-4": {
             "JoelButcher\\Billing\\": "src/"
-        }
+        },
+        "files": [
+            "bootstrap/ledger.php"
+        ]
     },
     "autoload-dev": {
         "psr-4": {

@@ -9,7 +9,6 @@ use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
 use JoelButcher\Billing\Contracts\Ledger\AgencyPlacementId;
-use JoelButcher\Billing\Contracts\Ledger\LedgerId;
 use JoelButcher\Billing\Contracts\Ledger\PrincipalTermsId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Payments\PaymentId;
@@ -39,7 +38,6 @@ final class IdentifierNames
         RefundId::class => 'billing.refund_id',
         AllocationId::class => 'billing.allocation_id',
         CustomerBalanceId::class => 'billing.customer_balance_id',
-        LedgerId::class => 'billing.ledger_id',
         LenderAdvanceId::class => 'billing.lender_advance_id',
         SettlementId::class => 'billing.settlement_id',
         LenderStatementId::class => 'billing.lender_statement_id',

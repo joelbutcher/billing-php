@@ -8,11 +8,8 @@ use Behat\Step\Then;
 use Behat\Step\When;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
-use JoelButcher\Billing\Contracts\Ledger\JournalSide;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund;
 use JoelButcher\Billing\Contracts\Settlement\ReconciliationFacts;
@@ -30,6 +27,9 @@ use JoelButcher\Billing\Core\Ledger\TransactionTypeNames;
 use JoelButcher\Billing\Core\Settlement\SettlementEventNames;
 use JoelButcher\Billing\Infra\Settlement\Settlement;
 use JoelButcher\Billing\Testing\InMemory\SequentialIdGenerator;
+use JoelButcher\Ledger\Contracts\JournalSide;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Iter;
 
 /**

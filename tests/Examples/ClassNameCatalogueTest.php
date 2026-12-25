@@ -6,6 +6,9 @@ namespace JoelButcher\Billing\Tests\Examples;
 
 use JoelButcher\Billing\Core\Shared\IdentifierNames;
 use JoelButcher\Billing\Infra\Shared\AggregateRootNames;
+use JoelButcher\Billing\Infra\Shared\BillingClassNames;
+use JoelButcher\Ledger\Core\LedgerIdentifierNames;
+use JoelButcher\Ledger\Infra\LedgerAggregateRootNames;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -62,6 +65,15 @@ final class ClassNameCatalogueTest extends TestCase
                 CatalogueTable::shortName($class),
                 self::contextOf($class, 'JoelButcher\\Billing\\Infra\\'),
             ];
+        }
+
+        // The ledger names its own id and root, under billing's prefix, and they belong to the
+        // Ledger context.
+        foreach ([
+            ...LedgerIdentifierNames::under(BillingClassNames::PREFIX),
+            ...LedgerAggregateRootNames::under(BillingClassNames::PREFIX),
+        ] as $class => $name) {
+            $byName[$name] = [CatalogueTable::shortName($class), 'Ledger'];
         }
 
         return Dict\sort_by_key($byName);

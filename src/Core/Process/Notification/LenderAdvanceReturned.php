@@ -8,8 +8,8 @@ use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Financing\AdvanceReturnKind;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Money went back to the lender out of an advance (a clawback or a refund to the

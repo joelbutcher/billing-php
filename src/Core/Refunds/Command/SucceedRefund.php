@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Core\Refunds\Command;
 
 use Brick\DateTime\Instant;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Refunds\RefundId;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Records that the refund settled at `$occurredAt`. The refund then yields the

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Settlement;
 
-use JoelButcher\Billing\Contracts\Shared\AggregateRootIdentifier;
+use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 
 /**
  * Identity of a Settlement aggregate root. One settlement is created per ingested

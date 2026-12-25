@@ -8,14 +8,14 @@ use Brick\DateTime\Instant;
 use Brick\Money\Exception\MoneyMismatchException;
 use Brick\Money\Money;
 use InvalidArgumentException;
-use JoelButcher\Billing\Contracts\Ledger\Provenance;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PrincipalRemittance;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PrincipalTaxRemittance;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\Provenance;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Builds the {@see Transaction} for paying a principal what you collected on its

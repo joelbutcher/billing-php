@@ -17,7 +17,7 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Examples\Support;
 
-use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
+use JoelButcher\Ledger\Contracts\JournalEntry;
 use Psl\IO;
 use Psl\Json;
 

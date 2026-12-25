@@ -9,12 +9,12 @@ use Brick\Money\Money;
 use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
 use JoelButcher\Billing\Contracts\Ledger\Transaction;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\ShortfallWaiver;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
 use JoelButcher\Billing\Core\Ledger\DefaultPostingPolicy;
 use JoelButcher\Billing\Core\Ledger\ShortfallWaiverTransactionFactory;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -50,7 +50,7 @@ final class ShortfallWaiverTransactionFactoryTest extends TestCase
     {
         $transaction = self::waiver();
 
-        self::assertSame(ProvenanceType::Manual, $transaction->provenance->type);
+        self::assertSame(ProvenanceType::Manual->value, $transaction->provenance->type);
         self::assertSame('WVR-1', $transaction->provenance->reference);
         self::assertSame('internal', $transaction->externalRef->provider->value);
         self::assertSame('shortfall_waiver', $transaction->externalRef->type);

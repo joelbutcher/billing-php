@@ -1,0 +1,315 @@
+<?php
+
+declare(strict_types=1);
+
+// Captures replay fixtures from billing v0.1.2. Run with the v0.1.2 export's autoloader:
+//   php capture-v012.php <path-to-v0.1.2-export> <output-dir>
+
+require $argv[1] . '/vendor/autoload.php';
+
+use Brick\DateTime\Instant;
+use Brick\Money\Money;
+use EventSauce\Clock\TestClock;
+use EventSauce\EventSourcing\AggregateRootId;
+use EventSauce\EventSourcing\DefaultHeadersDecorator;
+use EventSauce\EventSourcing\EventSourcedAggregateRootRepository;
+use EventSauce\EventSourcing\Header;
+use EventSauce\EventSourcing\InMemoryMessageRepository;
+use EventSauce\EventSourcing\Message;
+use EventSauce\EventSourcing\MessageDecoratorChain;
+use EventSauce\EventSourcing\MessageRepository;
+use EventSauce\EventSourcing\PaginationCursor;
+use EventSauce\EventSourcing\Serialization\ConstructingMessageSerializer;
+use JoelButcher\Billing\Contracts\Ledger\AccountingPeriod;
+use JoelButcher\Billing\Contracts\Ledger\AccountReference;
+use JoelButcher\Billing\Contracts\Ledger\AccountType;
+use JoelButcher\Billing\Contracts\Ledger\AgencyPlacementId;
+use JoelButcher\Billing\Contracts\Ledger\JournalEntry;
+use JoelButcher\Billing\Contracts\Ledger\JournalLine;
+use JoelButcher\Billing\Contracts\Ledger\JournalSource;
+use JoelButcher\Billing\Contracts\Ledger\LedgerId;
+use JoelButcher\Billing\Contracts\Ledger\PrincipalTermsId;
+use JoelButcher\Billing\Contracts\Ledger\Provenance;
+use JoelButcher\Billing\Contracts\Ledger\ProvenanceType;
+use JoelButcher\Billing\Contracts\Ledger\TaxSettlement;
+use JoelButcher\Billing\Contracts\Ledger\Transaction;
+use JoelButcher\Billing\Contracts\Ledger\TransactionId;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdditionalCharge;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Charge;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\CreditNote;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Fee;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\FeeReversal;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderPayment;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\LenderSettlement;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Payout;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PayoutReversal;
+use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Refund;
+use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
+use JoelButcher\Billing\Contracts\Shared\ExternalRef;
+use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Billing\Contracts\Shared\TenantId;
+use JoelButcher\Billing\Core\Financing\Event\LenderStatementNetRecorded;
+use JoelButcher\Billing\Core\Ledger\AgencyComponents;
+use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
+use JoelButcher\Billing\Core\Ledger\PostingPolicies;
+use JoelButcher\Billing\Core\Settlement\Event\SettlementFeeRecorded;
+use JoelButcher\Billing\Core\Settlement\Event\SettlementPayoutRecorded;
+use JoelButcher\Billing\Infra\Ledger\AgencyPlacement;
+use JoelButcher\Billing\Infra\Ledger\Ledger;
+use JoelButcher\Billing\Infra\Ledger\PrincipalTerms;
+use JoelButcher\Billing\Infra\Shared\BillingClassNames;
+use JoelButcher\Billing\Infra\Shared\TenantMessageDecorator;
+use Psl\Collection\Vector;
+
+$out = $argv[2];
+@mkdir($out, 0o777, true);
+
+$inflector = BillingClassNames::inflector();
+$serializer = new ConstructingMessageSerializer($inflector);
+$clock = new TestClock();
+$clock->fixate('2026-01-05 09:30:00');
+
+/** Keeps every persisted message, serialized as a JSON event store would write it. */
+final class CapturingRepository implements MessageRepository
+{
+    /** @var list<string> */
+    public array $lines = [];
+
+    private InMemoryMessageRepository $inner;
+
+    public function __construct(
+        private readonly ConstructingMessageSerializer $serializer,
+    ) {
+        $this->inner = new InMemoryMessageRepository();
+    }
+
+    public function persist(Message ...$messages): void
+    {
+        foreach ($messages as $message) {
+            $this->lines[] = json_encode($this->serializer->serializeMessage($message), JSON_THROW_ON_ERROR);
+        }
+
+        $this->inner->persist(...$messages);
+    }
+
+    public function retrieveAll(AggregateRootId $id): Generator
+    {
+        return $this->inner->retrieveAll($id);
+    }
+
+    public function retrieveAllAfterVersion(AggregateRootId $id, int $aggregateRootVersion): Generator
+    {
+        return $this->inner->retrieveAllAfterVersion($id, $aggregateRootVersion);
+    }
+
+    public function paginate(PaginationCursor $cursor): Generator
+    {
+        return $this->inner->paginate($cursor);
+    }
+}
+
+$tenant = TenantId::fromString('tenant_acme');
+
+$repository = static function (string $root, CapturingRepository $messages) use ($inflector, $clock, $tenant) {
+    return new EventSourcedAggregateRootRepository(
+        $root,
+        $messages,
+        null,
+        new MessageDecoratorChain(new DefaultHeadersDecorator($inflector, $clock), new TenantMessageDecorator($tenant)),
+        $inflector,
+    );
+};
+
+$write = static function (string $file, array $lines) use ($out): void {
+    file_put_contents("{$out}/{$file}", implode("\n", $lines) . "\n");
+    echo "{$file}: " . count($lines) . " messages\n";
+};
+
+$stripe = Provider::fromString('stripe');
+$chart = new DefaultChartOfAccounts();
+$policies = PostingPolicies::default();
+
+// 1. A ledger stream: a taxed charge, an untaxed fee, a credit note relieving tax with one negative
+//    (still owed) code, a refund, a multi-currency event-backed entry, a reversal, a period close and a
+//    later entry, plus a sub-second timestamp.
+$ledgerMessages = new CapturingRepository($serializer);
+$ledgers = $repository(Ledger::class, $ledgerMessages);
+$ledgerId = LedgerId::fromString('ledger-gbp');
+$ledger = Ledger::open($ledgerId);
+
+$transactions = [
+    new Transaction(
+        TransactionId::fromString('txn-charge-1'),
+        new AdditionalCharge(),
+        Money::of('120.00', 'GBP'),
+        new ExternalRef($stripe, 'charge', 'ch_1'),
+        new Provenance(ProvenanceType::Payment, 'pay_1'),
+        Instant::of(1_767_571_200),
+        [new TaxTotal('VAT', Money::of('20.00', 'GBP'))],
+    ),
+    new Transaction(
+        TransactionId::fromString('txn-fee-1'),
+        new Fee(),
+        Money::of('1.80', 'GBP'),
+        new ExternalRef($stripe, 'fee', 'fee_1'),
+        new Provenance(ProvenanceType::Settlement, 'stl_1'),
+        Instant::of(1_767_571_260, 250_000_000),
+    ),
+    new Transaction(
+        TransactionId::fromString('txn-credit-1'),
+        new CreditNote(),
+        Money::of('30.00', 'GBP'),
+        new ExternalRef(Provider::fromString('internal'), 'balance', 'bal_1'),
+        new Provenance(ProvenanceType::CustomerBalance, 'cbal_1'),
+        Instant::of(1_767_574_800),
+        [new TaxTotal('VAT', Money::of('6.00', 'GBP')), new TaxTotal('LEVY', Money::of('-1.00', 'GBP'))],
+    ),
+    new Transaction(
+        TransactionId::fromString('txn-refund-1'),
+        new Refund(),
+        Money::of('12.00', 'GBP'),
+        new ExternalRef($stripe, 'refund', 're_1'),
+        new Provenance(ProvenanceType::Refund, 'rfd_1'),
+        Instant::of(1_767_578_400),
+        [new TaxTotal('VAT', Money::of('2.00', 'GBP'))],
+    ),
+];
+
+foreach ($transactions as $transaction) {
+    $ledger->recordTransaction($transaction, $policies->post($transaction, $chart))->expect('recordable');
+}
+
+$receivable = new AccountReference(AccountType::Asset, 'accounts_receivable');
+$fx = new AccountReference(AccountType::Asset, 'bank:eur');
+$sale = JournalEntry::of(
+    JournalSource::fromEvent('order:order-1:agreed'),
+    Instant::of(1_767_580_000),
+    new Vector([
+        JournalLine::debit($receivable, Money::of('50.00', 'GBP')),
+        JournalLine::credit(new AccountReference(AccountType::Income, 'revenue'), Money::of('50.00', 'GBP')),
+        JournalLine::debit($fx, Money::of('10.00', 'EUR')),
+        JournalLine::credit(new AccountReference(AccountType::Liability, 'customer_balance:internal'), Money::of('10.00', 'EUR')),
+        JournalLine::debit(new AccountReference(AccountType::ContraIncome, 'credit_notes'), Money::of('5.00', 'GBP')),
+        JournalLine::credit(new AccountReference(AccountType::Expense, 'bad_debt'), Money::of('5.00', 'GBP')),
+    ]),
+);
+$ledger->recordEntry($sale->source, $sale)->expect('recordable');
+
+$reversal = $sale->reversedAs(JournalSource::fromEvent('order:order-1:withdrawn'), Instant::of(1_767_590_000));
+$ledger->recordEntry($reversal->source, $reversal)->expect('recordable');
+
+$ledger->closePeriod(new AccountingPeriod('2026-01', Instant::of(1_769_904_000)));
+
+$late = new Transaction(
+    TransactionId::fromString('txn-charge-2'),
+    new Charge(),
+    Money::of('60.00', 'GBP'),
+    new ExternalRef($stripe, 'charge', 'ch_2'),
+    new Provenance(ProvenanceType::Manual, 'adj_1'),
+    Instant::of(1_769_990_400),
+);
+$ledger->recordTransaction($late, $policies->post($late, $chart))->expect('recordable');
+
+$ledgers->persist($ledger);
+$write('ledger-stream.jsonl', $ledgerMessages->lines);
+
+// 2. An agency placement: booked with tax and a principal-settled code, then reversed by a taxed credit note.
+$agencyMessages = new CapturingRepository($serializer);
+$placements = $repository(AgencyPlacement::class, $agencyMessages);
+$placement = AgencyPlacement::book(
+    AgencyPlacementId::fromString('agency_placement:order-1'),
+    new AgencyComponents(
+        Provider::fromString('acme_insurer'),
+        Money::of('6.60', 'GBP'),
+        Money::of('0.50', 'GBP'),
+        Money::of('1.70', 'GBP'),
+        [new TaxTotal('LEVY', Money::of('0.90', 'GBP')), new TaxTotal('VAT', Money::of('0.30', 'GBP'))],
+        ['LEVY' => TaxSettlement::Principal],
+    ),
+    Instant::of(1_767_571_200),
+);
+$placement->reverse(new Transaction(
+    TransactionId::fromString('txn-agency-credit-1'),
+    new CreditNote(),
+    Money::of('5.00', 'GBP'),
+    new ExternalRef(Provider::fromString('internal'), 'balance', 'bal_2'),
+    new Provenance(ProvenanceType::CustomerBalance, 'cbal_2'),
+    Instant::of(1_767_574_800),
+    [new TaxTotal('LEVY', Money::of('0.45', 'GBP'))],
+))->expect('fits');
+$placements->persist($placement);
+$write('agency-placement-stream.jsonl', $agencyMessages->lines);
+
+// 3. Principal terms: a pass-through elected, then revoked.
+$termsMessages = new CapturingRepository($serializer);
+$termsRepository = $repository(PrincipalTerms::class, $termsMessages);
+$terms = $termsRepository->retrieve(PrincipalTermsId::forPrincipal(Provider::fromString('acme_insurer')));
+$terms->electTaxPassThrough('LEVY', Instant::of(1_767_225_600), Instant::of(1_767_225_600));
+$terms->revokeTaxPassThrough('LEVY', Instant::of(1_772_323_200), Instant::of(1_772_323_200));
+$termsRepository->persist($terms);
+$write('principal-terms-stream.jsonl', $termsMessages->lines);
+
+// 4. Billing events that embed a ledger transaction, as messages with the headers a repository writes.
+$embedded = [
+    ['billing.settlement', 'stl-1', 1, new SettlementFeeRecorded(new Transaction(
+        TransactionId::fromString('txn-stl-fee-1'),
+        new Fee(),
+        Money::of('1.80', 'GBP'),
+        new ExternalRef($stripe, 'gateway_fee', 'fee_2'),
+        new Provenance(ProvenanceType::Settlement, 'stl-1'),
+        Instant::of(1_767_600_000),
+    ))],
+    ['billing.settlement', 'stl-1', 2, new SettlementFeeRecorded(new Transaction(
+        TransactionId::fromString('txn-stl-fee-2'),
+        new FeeReversal(),
+        Money::of('0.30', 'GBP'),
+        new ExternalRef($stripe, 'gateway_fee_returned', 'fee_3'),
+        new Provenance(ProvenanceType::Settlement, 'stl-1'),
+        Instant::of(1_767_600_000),
+    ))],
+    ['billing.settlement', 'stl-1', 3, new SettlementPayoutRecorded(new Transaction(
+        TransactionId::fromString('txn-stl-payout-1'),
+        new Payout(),
+        Money::of('98.20', 'GBP'),
+        new ExternalRef($stripe, 'payout', 'po_1'),
+        new Provenance(ProvenanceType::Settlement, 'stl-1'),
+        Instant::of(1_767_600_000),
+    ))],
+    ['billing.settlement', 'stl-2', 1, new SettlementPayoutRecorded(new Transaction(
+        TransactionId::fromString('txn-stl-payout-2'),
+        new PayoutReversal(),
+        Money::of('4.00', 'GBP'),
+        new ExternalRef($stripe, 'payout', 'po_2'),
+        new Provenance(ProvenanceType::Settlement, 'stl-2'),
+        Instant::of(1_767_686_400),
+    ))],
+    ['billing.lender_statement', 'stmt-1', 1, new LenderStatementNetRecorded(new Transaction(
+        TransactionId::fromString('txn-lender-net-1'),
+        new LenderSettlement(),
+        Money::of('940.00', 'GBP'),
+        new ExternalRef(Provider::fromString('acme_lender'), 'lender_settlement', 'stmt-1'),
+        new Provenance(ProvenanceType::LenderStatement, 'stmt-1'),
+        Instant::of(1_767_700_000),
+    ))],
+    ['billing.lender_statement', 'stmt-2', 1, new LenderStatementNetRecorded(new Transaction(
+        TransactionId::fromString('txn-lender-net-2'),
+        new LenderPayment(),
+        Money::of('15.00', 'GBP'),
+        new ExternalRef(Provider::fromString('acme_lender'), 'lender_payment', 'stmt-2'),
+        new Provenance(ProvenanceType::LenderStatement, 'stmt-2'),
+        Instant::of(1_767_800_000),
+    ))],
+];
+
+$decorator = new MessageDecoratorChain(new DefaultHeadersDecorator($inflector, $clock), new TenantMessageDecorator($tenant));
+$lines = [];
+
+foreach ($embedded as [$rootType, $rootId, $version, $event]) {
+    $message = $decorator->decorate(new Message($event, [
+        Header::AGGREGATE_ROOT_TYPE => $rootType,
+        Header::AGGREGATE_ROOT_VERSION => $version,
+    ]))->withHeader(Header::AGGREGATE_ROOT_ID, $rootId);
+    $lines[] = json_encode($serializer->serializeMessage($message), JSON_THROW_ON_ERROR);
+}
+
+$write('embedded-transactions.jsonl', $lines);

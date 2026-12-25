@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Contracts\Ledger;
 
+use JoelButcher\Ledger\Contracts\AccountPair;
+use JoelButcher\Ledger\Contracts\TransactionType as LedgerTransactionType;
+
 /**
  * What a {@see Transaction} records — a charge, a fee, a payout — as an object
  * that declares its own money movement, so the movement is *asked* rather than
@@ -14,6 +17,11 @@ namespace JoelButcher\Billing\Contracts\Ledger;
  * answers for itself, so posting asks the type and adding a type touches one
  * class rather than every place that would otherwise switch on the name.
  *
+ * The ledger's own contract gives every type its permanent
+ * {@see LedgerTransactionType::wireName()} and its
+ * {@see LedgerTransactionType::direction()}. Billing adds the one thing its
+ * posting step needs: which two accounts the type moves money between.
+ *
  * A type is stateless: two instances of one class are the same type.
  *
  * The ledger records only the types registered in
@@ -22,21 +30,8 @@ namespace JoelButcher\Billing\Contracts\Ledger;
  * {@see \JoelButcher\Billing\Core\Ledger\TransactionTypeNames::register()}, whose wire
  * names must start with `x_`.
  */
-interface TransactionType
+interface TransactionType extends LedgerTransactionType
 {
-    /**
-     * The type's stable serialized name, e.g. `charge`. A permanent wire
-     * identifier: it is stored in every transaction fact ever recorded, and
-     * replay resolves it back to the type. Renaming the class must never change
-     * it; a type that means something new gets a new name.
-     *
-     * @return non-empty-string lower_snake_case
-     */
-    public function wireName(): string;
-
-    /** Which way this type moves money across its {@see forwardPair()}. */
-    public function direction(): Direction;
-
     /**
      * The two accounts this type moves money between, in their forward
      * orientation; {@see direction()} decides which way round they post. A

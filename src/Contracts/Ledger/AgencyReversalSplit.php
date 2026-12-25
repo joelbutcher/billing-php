@@ -8,6 +8,7 @@ use Brick\Money\Money;
 use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\Provider;
+use JoelButcher\Ledger\Contracts\TransactionId;
 use Psl\Dict;
 use Psl\Iter;
 use Psl\Vec;

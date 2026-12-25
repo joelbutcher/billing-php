@@ -18,7 +18,6 @@ use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
 use JoelButcher\Billing\Contracts\Financing\LenderStatementId;
 use JoelButcher\Billing\Contracts\Ledger\AgencyPlacementId;
-use JoelButcher\Billing\Contracts\Ledger\LedgerId;
 use JoelButcher\Billing\Contracts\Ledger\PrincipalTermsId;
 use JoelButcher\Billing\Contracts\Ordering\OrderId;
 use JoelButcher\Billing\Contracts\Ordering\OrderOrigin;
@@ -45,7 +44,6 @@ use JoelButcher\Billing\Infra\CustomerBalance\CustomerBalance;
 use JoelButcher\Billing\Infra\Financing\LenderAdvance;
 use JoelButcher\Billing\Infra\Financing\LenderStatement;
 use JoelButcher\Billing\Infra\Ledger\AgencyPlacement;
-use JoelButcher\Billing\Infra\Ledger\Ledger;
 use JoelButcher\Billing\Infra\Ledger\PrincipalTerms;
 use JoelButcher\Billing\Infra\Ordering\Order;
 use JoelButcher\Billing\Infra\Payments\Payment;
@@ -53,6 +51,15 @@ use JoelButcher\Billing\Infra\Refunds\Refund;
 use JoelButcher\Billing\Infra\Settlement\Settlement;
 use JoelButcher\Billing\Infra\Shared\AggregateRootNames;
 use JoelButcher\Billing\Infra\Shared\BillingClassNames;
+use JoelButcher\Ledger\Contracts\LedgerId;
+use JoelButcher\Ledger\Core\Events\AccountingPeriodClosed;
+use JoelButcher\Ledger\Core\Events\AccountOpened;
+use JoelButcher\Ledger\Core\Events\JournalEntryPosted;
+use JoelButcher\Ledger\Core\Events\TransactionRecorded;
+use JoelButcher\Ledger\Core\LedgerEventNames as LedgerOwnEventNames;
+use JoelButcher\Ledger\Core\LedgerIdentifierNames;
+use JoelButcher\Ledger\Infra\Ledger;
+use JoelButcher\Ledger\Infra\LedgerAggregateRootNames;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -83,7 +90,6 @@ final class StoredClassNamesTest extends TestCase
         yield 'billing.refund_id' => ['billing.refund_id', RefundId::class];
         yield 'billing.allocation_id' => ['billing.allocation_id', AllocationId::class];
         yield 'billing.customer_balance_id' => ['billing.customer_balance_id', CustomerBalanceId::class];
-        yield 'billing.ledger_id' => ['billing.ledger_id', LedgerId::class];
         yield 'billing.lender_advance_id' => ['billing.lender_advance_id', LenderAdvanceId::class];
         yield 'billing.settlement_id' => ['billing.settlement_id', SettlementId::class];
         yield 'billing.lender_statement_id' => ['billing.lender_statement_id', LenderStatementId::class];
@@ -92,6 +98,7 @@ final class StoredClassNamesTest extends TestCase
             AgencyPlacementId::class,
         ];
         yield 'billing.principal_terms_id' => ['billing.principal_terms_id', PrincipalTermsId::class];
+        yield 'billing.ledger_id' => ['billing.ledger_id', LedgerId::class];
     }
 
     /**
@@ -104,7 +111,6 @@ final class StoredClassNamesTest extends TestCase
         yield 'billing.refund' => ['billing.refund', Refund::class];
         yield 'billing.allocation' => ['billing.allocation', Allocation::class];
         yield 'billing.customer_balance' => ['billing.customer_balance', CustomerBalance::class];
-        yield 'billing.ledger' => ['billing.ledger', Ledger::class];
         yield 'billing.lender_advance' => ['billing.lender_advance', LenderAdvance::class];
         yield 'billing.lender_statement' => ['billing.lender_statement', LenderStatement::class];
         yield 'billing.settlement' => ['billing.settlement', Settlement::class];
@@ -113,6 +119,7 @@ final class StoredClassNamesTest extends TestCase
             AgencyPlacement::class,
         ];
         yield 'billing.principal_terms' => ['billing.principal_terms', PrincipalTerms::class];
+        yield 'billing.ledger' => ['billing.ledger', Ledger::class];
     }
 
     /**
@@ -134,7 +141,11 @@ final class StoredClassNamesTest extends TestCase
             $expected[$class] = $name;
         }
 
-        self::assertSame($expected, IdentifierNames::MAP);
+        // The ledger's id is named by the ledger, under billing's prefix.
+        self::assertSame($expected, [
+            ...IdentifierNames::MAP,
+            ...LedgerIdentifierNames::under(BillingClassNames::PREFIX),
+        ]);
     }
 
     #[Test]
@@ -146,7 +157,10 @@ final class StoredClassNamesTest extends TestCase
             $expected[$class] = $name;
         }
 
-        self::assertSame($expected, AggregateRootNames::MAP);
+        self::assertSame($expected, [
+            ...AggregateRootNames::MAP,
+            ...LedgerAggregateRootNames::under(BillingClassNames::PREFIX),
+        ]);
     }
 
     #[Test]
@@ -179,13 +193,23 @@ final class StoredClassNamesTest extends TestCase
             RefundsEventNames::MAP,
             AllocationEventNames::MAP,
             CustomerBalanceEventNames::MAP,
+            LedgerOwnEventNames::under(BillingClassNames::PREFIX),
             LedgerEventNames::MAP,
             LenderAdvanceEventNames::MAP,
             LenderStatementEventNames::MAP,
             SettlementEventNames::MAP,
         );
 
-        self::assertSame([...$events, ...IdentifierNames::MAP, ...AggregateRootNames::MAP], BillingClassNames::map());
+        self::assertSame(
+            [
+                ...$events,
+                ...IdentifierNames::MAP,
+                ...LedgerIdentifierNames::under(BillingClassNames::PREFIX),
+                ...AggregateRootNames::MAP,
+                ...LedgerAggregateRootNames::under(BillingClassNames::PREFIX),
+            ],
+            BillingClassNames::map(),
+        );
         self::assertCount(93, $events, 'docs/reference/event-names.md documents 93 events.');
         self::assertCount(93 + 11 + 11, Dict\unique(BillingClassNames::map()), 'No two classes share a stored name.');
     }
@@ -199,14 +223,60 @@ final class StoredClassNamesTest extends TestCase
             RefundsEventNames::MAP,
             AllocationEventNames::MAP,
             CustomerBalanceEventNames::MAP,
+            LedgerOwnEventNames::under(BillingClassNames::PREFIX),
             LedgerEventNames::MAP,
             LenderAdvanceEventNames::MAP,
             LenderStatementEventNames::MAP,
             SettlementEventNames::MAP,
         );
 
-        foreach ([...IdentifierNames::MAP, ...AggregateRootNames::MAP] as $name) {
+        foreach ([
+            ...IdentifierNames::MAP,
+            ...LedgerIdentifierNames::under(BillingClassNames::PREFIX),
+            ...AggregateRootNames::MAP,
+            ...LedgerAggregateRootNames::under(BillingClassNames::PREFIX),
+        ] as $name) {
             self::assertFalse(Iter\contains($eventNames, $name), "{$name} is also an event name.");
+        }
+    }
+
+    /**
+     * Billing's ledger streams are stored under names the ledger now owns. Billing
+     * must name none of them itself: two maps claiming one name would let either
+     * drift without the other noticing.
+     */
+    #[Test]
+    public function theLedgersStoredNamesComeOnlyFromTheLedger(): void
+    {
+        self::assertSame(
+            [
+                TransactionRecorded::class => 'billing.ledger.transaction_recorded',
+                AccountOpened::class => 'billing.ledger.account_opened',
+                JournalEntryPosted::class => 'billing.ledger.journal_entry_posted',
+                AccountingPeriodClosed::class => 'billing.ledger.accounting_period_closed',
+            ],
+            LedgerOwnEventNames::under(BillingClassNames::PREFIX),
+        );
+        self::assertSame(
+            [LedgerId::class => 'billing.ledger_id'],
+            LedgerIdentifierNames::under(BillingClassNames::PREFIX),
+        );
+        self::assertSame(
+            [Ledger::class => 'billing.ledger'],
+            LedgerAggregateRootNames::under(BillingClassNames::PREFIX),
+        );
+
+        $billingsOwn = [...LedgerEventNames::MAP, ...IdentifierNames::MAP, ...AggregateRootNames::MAP];
+
+        foreach ([
+            'billing.ledger.transaction_recorded',
+            'billing.ledger.account_opened',
+            'billing.ledger.journal_entry_posted',
+            'billing.ledger.accounting_period_closed',
+            'billing.ledger_id',
+            'billing.ledger',
+        ] as $name) {
+            self::assertFalse(Iter\contains($billingsOwn, $name), "Billing names {$name} itself.");
         }
     }
 

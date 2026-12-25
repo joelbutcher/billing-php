@@ -8,10 +8,10 @@ use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use JoelButcher\Billing\Contracts\Financing\EndingReason;
 use JoelButcher\Billing\Contracts\Financing\LenderAdvanceId;
-use JoelButcher\Billing\Contracts\Ledger\TransactionId;
 use JoelButcher\Billing\Contracts\Ordering\TaxTotal;
 use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Core\Financing\LenderAdvancePolicy;
+use JoelButcher\Ledger\Contracts\TransactionId;
 
 /**
  * Records that the lender ended the agreement early and took back `$taken` under its reference

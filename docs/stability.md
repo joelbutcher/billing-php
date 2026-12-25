@@ -53,6 +53,15 @@ or change meaning. New ones may be added.
 | External reference types the core's factories and policies write | `principal_remittance` for the share and `principal_tax_remittance` for tax a principal settles itself (`RemittanceTransactionFactory`); `lender_settlement` and `lender_payment` for a lender's statement (`LenderSettlementTransactionFactory`); `shortfall_waiver` for a waived shortfall (`ShortfallWaiverTransactionFactory`); `gateway_fee` and `gateway_fee_returned` for the operating transfer a fee on held money leaves due (`FeeFundingPolicy`) | the factories and `FeeFundingPolicy`, [reference/transaction-types.md](reference/transaction-types.md) |
 | Process and effect key encodings | `ProcessStateKey::key()` and `EffectKey::of()`: each part length-prefixed as `{byte length}:{value}`, in the order type, tenant, correlation, scope for a process and process key, event id, ordinal for an effect | `ProcessStateKey`, `EffectKey` |
 
+**What the ledger package owns.** From `v0.2.0` the double-entry core comes from
+[`joelbutcher/ledger`](https://github.com/joelbutcher/ledger-php), which freezes its own formats: the
+payloads of its four events, the account, journal and period shapes inside them, and the `PayloadValues`
+encodings billing has always used. Billing supplies the prefix its names are stored under,
+`BillingClassNames::PREFIX` (`billing`), so the ledger's events, id type and aggregate type keep the names
+billing stored before: `billing.ledger.*`, `billing.ledger_id` and `billing.ledger`. Billing pins the
+result, and replays a set of streams written by `v0.1.2` byte for byte on every build. A reversal posted
+from `v0.2.0` stores one new key, `reverses`; reversals stored earlier read back without it.
+
 **Transaction-type wire names.** A shipped name is never reused for another type, and a name the
 core retires stays reserved in `TransactionTypeNames::RETIRED`. The core never ships a name starting
 `x_`: that prefix is reserved for the types you register yourself (see
@@ -82,7 +91,7 @@ Their string values are permanent. Cases may be added, never renamed.
 | Refunds | `RefundDestination`, and `RefundReason` from the gateway ports |
 | Allocation | `FundingSourceKind` |
 | CustomerBalance | `CreditSource`, `ShortfallReleaseReason` |
-| Ledger | `AccountType`, `JournalSide`, `JournalSourceType`, `ProvenanceType` (including `lender_statement`, the provenance of a net booked from a `LenderStatement`), `TaxSettlement` |
+| Ledger | `AccountType`, `JournalSide` and `JournalSourceType` (frozen by `joelbutcher/ledger`, which adds `AccountType::Equity`), `ProvenanceType` (including `lender_statement`, the provenance of a net booked from a `LenderStatement`), `TaxSettlement` |
 | Settlement | `SettlementLineType`, `SettlementDiscrepancyKind` |
 | Financing | `LenderStatementDiscrepancyKind` (`unmatched_line`, `amount_mismatch`, `net_mismatch`) |
 

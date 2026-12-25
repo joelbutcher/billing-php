@@ -33,7 +33,7 @@ final class SettlementPayoutRecorded implements SerializablePayload
             );
         }
 
-        if ($transaction->provenance->type !== ProvenanceType::Settlement) {
+        if (!$transaction->provenance->is(ProvenanceType::Settlement)) {
             throw new InvalidArgumentException('A settlement payout event must carry settlement provenance.');
         }
     }

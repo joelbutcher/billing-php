@@ -1040,7 +1040,8 @@ always stored. `BillingClassNames::inflector()` already includes them.
 | An account code seen again with a different `AccountType` | `LogicException` |
 | A transaction type that is not registered, or one of the four retired types (see [transaction types](../reference/transaction-types.md#retired-wire-names)) | `JoelButcher\Ledger\Contracts\UnsupportedTransactionType` |
 | A `PrincipalRemittance` or `PrincipalTaxRemittance` on a chart with no principal account | `UnsupportedTransactionType`, billing's subclass of the ledger's |
-| Text that is not valid UTF-8, or an amount that would not read back at its currency's standard scale | `InvalidArgumentException` from the ledger |
+| Text that is not valid UTF-8 | `InvalidArgumentException` from the ledger |
+| An entry with an amount that would not read back at its currency's standard scale | `LogicException` from the ledger |
 | A principal-terms change that is out of order, or leaves a code settled as it already is | `DomainException` |
 | A payout or remittance in a currency your `BankPerCurrency` does not route | `UnroutablePayout` |
 | A period close that does not move forward | `LogicException` |

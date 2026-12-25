@@ -13,7 +13,6 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Fee;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\FeeReversal;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\Payout;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\PayoutReversal;
-use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
 use JoelButcher\Billing\Contracts\Ports\IdGenerator;
 use JoelButcher\Billing\Contracts\Settlement\ReconciliationFacts;
 use JoelButcher\Billing\Contracts\Settlement\SettlementDiscrepancy;
@@ -24,6 +23,7 @@ use JoelButcher\Billing\Contracts\Shared\ExternalRef;
 use JoelButcher\Billing\Core\Ledger\TransactionTypeNames;
 use JoelButcher\Ledger\Contracts\Provenance;
 use JoelButcher\Ledger\Contracts\TransactionId;
+use JoelButcher\Ledger\Contracts\UnsupportedTransactionType;
 use Superscript\Monads\Option\Option;
 
 use function Superscript\Monads\Option\None;

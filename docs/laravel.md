@@ -26,7 +26,7 @@ It covers only what is specific to Laravel; the contracts themselves are explain
 ## Install
 
 ```bash
-composer require joelbutcher/billing:^0.1
+composer require joelbutcher/billing:^0.2
 composer require eventsauce/message-repository-for-illuminate
 ```
 

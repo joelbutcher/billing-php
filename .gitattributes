@@ -8,6 +8,7 @@
 /.github export-ignore
 /.gitignore export-ignore
 /.phpactor.json export-ignore
+/art export-ignore
 /behat.yml.dist export-ignore
 /AGENTS.md export-ignore
 /CLAUDE.md export-ignore

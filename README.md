@@ -1,4 +1,9 @@
-# Billing PHP
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="art/logo-dark.svg">
+    <img src="art/logo-light.svg" alt="Billing PHP" height="64">
+  </picture>
+</h1>
 
 ![Status: public beta](https://img.shields.io/badge/status-public%20beta-orange)
 

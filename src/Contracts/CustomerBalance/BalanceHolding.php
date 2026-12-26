@@ -81,7 +81,7 @@ final readonly class BalanceHolding
 
     private function assertSameCurrency(Money $amount): void
     {
-        if (!$amount->getCurrency()->is($this->available->getCurrency())) {
+        if ($amount->getCurrency()->getCurrencyCode() !== $this->available->getCurrency()->getCurrencyCode()) {
             throw new DomainException(
                 "A holding in {$this->available->getCurrency()->getCurrencyCode()} cannot be combined with "
                 . "an amount in {$amount->getCurrency()->getCurrencyCode()}.",

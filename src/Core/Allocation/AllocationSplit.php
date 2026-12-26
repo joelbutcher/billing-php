@@ -49,7 +49,7 @@ final class AllocationSplit
                 throw new DomainException('A split allocation amount must be strictly positive.');
             }
 
-            if (!$slice->amount->getCurrency()->is($total->getCurrency())) {
+            if ($slice->amount->getCurrency()->getCurrencyCode() !== $total->getCurrency()->getCurrencyCode()) {
                 throw new DomainException('A split allocation currency must match the split total currency.');
             }
 

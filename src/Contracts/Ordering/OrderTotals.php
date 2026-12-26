@@ -41,7 +41,7 @@ final readonly class OrderTotals
         $seen = [];
 
         foreach ($taxes as $tax) {
-            if (!$tax->amount->getCurrency()->is($currency)) {
+            if ($tax->amount->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()) {
                 throw new InvalidArgumentException('An order tax total must share the order currency.');
             }
 

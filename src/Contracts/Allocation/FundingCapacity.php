@@ -46,7 +46,7 @@ final readonly class FundingCapacity
         public Money $funded,
         public Money $alreadyAllocated,
     ) {
-        if (!$funded->getCurrency()->is($alreadyAllocated->getCurrency())) {
+        if ($funded->getCurrency()->getCurrencyCode() !== $alreadyAllocated->getCurrency()->getCurrencyCode()) {
             throw new InvalidArgumentException('The funded amount and already-allocated total must share a currency.');
         }
 
@@ -83,7 +83,7 @@ final readonly class FundingCapacity
      */
     public function permits(Money $offered): bool
     {
-        if (!$offered->getCurrency()->is($this->funded->getCurrency())) {
+        if ($offered->getCurrency()->getCurrencyCode() !== $this->funded->getCurrency()->getCurrencyCode()) {
             return false;
         }
 

@@ -44,7 +44,7 @@ final readonly class SettlementReport
         }
 
         foreach ($lines as $line) {
-            if (!$line->gross->getCurrency()->is($declaredPayout->getCurrency())) {
+            if ($line->gross->getCurrency()->getCurrencyCode() !== $declaredPayout->getCurrency()->getCurrencyCode()) {
                 throw new InvalidArgumentException('Every settlement line must share the declared payout currency.');
             }
 

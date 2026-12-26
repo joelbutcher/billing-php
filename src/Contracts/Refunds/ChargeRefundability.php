@@ -55,7 +55,9 @@ final readonly class ChargeRefundability
         public Money $capturedAmount,
         public Money $alreadyRefundedTotal,
     ) {
-        if (!$capturedAmount->getCurrency()->is($alreadyRefundedTotal->getCurrency())) {
+        if (
+            $capturedAmount->getCurrency()->getCurrencyCode() !== $alreadyRefundedTotal->getCurrency()->getCurrencyCode()
+        ) {
             throw new InvalidArgumentException('The captured amount and already-refunded total must share a currency.');
         }
 
@@ -88,7 +90,7 @@ final readonly class ChargeRefundability
      */
     public function permits(Money $amount): bool
     {
-        if (!$amount->getCurrency()->is($this->capturedAmount->getCurrency())) {
+        if ($amount->getCurrency()->getCurrencyCode() !== $this->capturedAmount->getCurrency()->getCurrencyCode()) {
             return false;
         }
 

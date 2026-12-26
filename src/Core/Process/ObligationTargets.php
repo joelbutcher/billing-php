@@ -39,7 +39,7 @@ final class ObligationTargets
         $seen = [];
 
         foreach ($targets as $target) {
-            if (!$target->amount->getCurrency()->is($funding->getCurrency())) {
+            if ($target->amount->getCurrency()->getCurrencyCode() !== $funding->getCurrency()->getCurrencyCode()) {
                 throw new DomainException(
                     "An obligation target currency must match the {$kind->participle()} funding currency.",
                 );

@@ -28,7 +28,7 @@ final readonly class CreditableTax
             throw new InvalidArgumentException('A creditable tax code cannot be empty.');
         }
 
-        if (!$credited->getCurrency()->is($charged->getCurrency())) {
+        if ($credited->getCurrency()->getCurrencyCode() !== $charged->getCurrency()->getCurrencyCode()) {
             throw new InvalidArgumentException('A tax bucket\'s charged and credited amounts must share a currency.');
         }
 

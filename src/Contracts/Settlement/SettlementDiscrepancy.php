@@ -74,7 +74,7 @@ final readonly class SettlementDiscrepancy
     /** The gateway declared a payout that the report's own lines do not add up to. */
     public static function payoutMismatch(Money $declared, Money $expected): self
     {
-        if (!$declared->getCurrency()->is($expected->getCurrency())) {
+        if ($declared->getCurrency()->getCurrencyCode() !== $expected->getCurrency()->getCurrencyCode()) {
             throw new InvalidArgumentException('A payout mismatch must compare amounts in one currency.');
         }
 

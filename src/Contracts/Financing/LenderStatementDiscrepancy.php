@@ -45,7 +45,7 @@ final readonly class LenderStatementDiscrepancy
      */
     public static function amountMismatch(LenderStatementLine $line, Money $ledger): self
     {
-        if (!$line->amount->getCurrency()->is($ledger->getCurrency())) {
+        if ($line->amount->getCurrency()->getCurrencyCode() !== $ledger->getCurrency()->getCurrencyCode()) {
             throw new InvalidArgumentException('An amount mismatch must compare amounts in one currency.');
         }
 
@@ -66,7 +66,7 @@ final readonly class LenderStatementDiscrepancy
     /** The statement declared a net that its own lines do not add up to. */
     public static function netMismatch(Money $net, Money $linesTotal): self
     {
-        if (!$net->getCurrency()->is($linesTotal->getCurrency())) {
+        if ($net->getCurrency()->getCurrencyCode() !== $linesTotal->getCurrency()->getCurrencyCode()) {
             throw new InvalidArgumentException('A net mismatch must compare amounts in one currency.');
         }
 

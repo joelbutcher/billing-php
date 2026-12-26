@@ -45,7 +45,7 @@ final class OrderLineTest extends TestCase
         self::assertSame('Annual plan', $line->description);
         self::assertSame(2, $line->quantity);
         self::assertTrue(Money::of('42.00', 'GBP')->isEqualTo($line->lineTotal));
-        self::assertTrue($line->currency()->is('GBP'));
+        self::assertSame('GBP', $line->currency()->getCurrencyCode());
     }
 
     #[Test]

@@ -91,9 +91,9 @@ PHP API. Move to the next one by changing the constraint, after reading its upgr
 | Requirement | Version |
 |---|---|
 | PHP | `~8.4.0 \|\| ~8.5.0` |
-| `joelbutcher/ledger` | `^0.1` |
-| `brick/money` | `^0.10.3 \|\| ^0.11.2` |
-| `brick/math` | `^0.14.4` |
+| `joelbutcher/ledger` | `^0.1.1` |
+| `brick/money` | `^0.10.3 \|\| ^0.11.2 \|\| ^0.15.1` |
+| `brick/math` | `^0.14.4 \|\| ^1.0` |
 | `brick/date-time` | `^0.8` |
 | `eventsauce/eventsauce` | `^3.9` |
 | `gosuperscript/monads` (`Result` and `Option`) | `^1.3` |

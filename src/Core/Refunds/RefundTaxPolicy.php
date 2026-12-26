@@ -51,7 +51,7 @@ final class RefundTaxPolicy
         foreach ($taxes as $tax) {
             // A tax in another currency cannot be taken out of the amount; leaving it in the
             // net lets the fit check refuse it by name instead of the arithmetic throwing.
-            if (!$tax->amount->getCurrency()->is($amount->getCurrency())) {
+            if ($tax->amount->getCurrency()->getCurrencyCode() !== $amount->getCurrency()->getCurrencyCode()) {
                 continue;
             }
 

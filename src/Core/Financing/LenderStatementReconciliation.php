@@ -124,7 +124,9 @@ final class LenderStatementReconciliation
                 throw new InvalidArgumentException('Every known transaction must belong to the statement lender.');
             }
 
-            if (!$transaction->money->getCurrency()->is($report->net->getCurrency())) {
+            if (
+                $transaction->money->getCurrency()->getCurrencyCode() !== $report->net->getCurrency()->getCurrencyCode()
+            ) {
                 throw new InvalidArgumentException('Every known transaction must share the statement currency.');
             }
 

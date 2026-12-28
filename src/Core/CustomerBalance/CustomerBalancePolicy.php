@@ -66,7 +66,10 @@ final class CustomerBalancePolicy
         BalanceMovement::assertPositiveMovement($amount, 'A charge debit must be strictly positive.');
 
         if ($alreadyDebited !== null) {
-            if (!$alreadyDebited->getCurrency()->is($amount->getCurrency()) || !$alreadyDebited->isEqualTo($amount)) {
+            if (
+                $alreadyDebited->getCurrency()->getCurrencyCode() !== $amount->getCurrency()->getCurrencyCode()
+                || !$alreadyDebited->isEqualTo($amount)
+            ) {
                 throw new DomainException(
                     "This charge was already debited for {$alreadyDebited}; it cannot be debited for {$amount}.",
                 );

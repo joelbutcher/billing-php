@@ -44,7 +44,7 @@ final readonly class LenderStatementReport
         $seen = [];
 
         foreach ($lines as $line) {
-            if (!$line->amount->getCurrency()->is($net->getCurrency())) {
+            if ($line->amount->getCurrency()->getCurrencyCode() !== $net->getCurrency()->getCurrencyCode()) {
                 throw new InvalidArgumentException('Every lender statement line must share the net currency.');
             }
 

@@ -54,7 +54,7 @@ final class OrderingPayloadsTest extends TestCase
     public function currencyEncodesToItsCodeAndBack(): void
     {
         self::assertSame('GBP', OrderingPayloads::currency(Currency::of('GBP')));
-        self::assertTrue(OrderingPayloads::currencyFrom('GBP')->is('GBP'));
+        self::assertSame('GBP', OrderingPayloads::currencyFrom('GBP')->getCurrencyCode());
     }
 
     #[Test]

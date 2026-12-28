@@ -62,7 +62,10 @@ final readonly class AgencyComponents
     ) {
         $currency = $owedOnward->getCurrency();
 
-        if (!$fee->getCurrency()->is($currency) || !$commission->getCurrency()->is($currency)) {
+        if (
+            $fee->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()
+            || $commission->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()
+        ) {
             throw new InvalidArgumentException('Agency components must share a single currency.');
         }
 
@@ -77,7 +80,7 @@ final readonly class AgencyComponents
         $codes = [];
 
         foreach ($taxes as $tax) {
-            if (!$tax->amount->getCurrency()->is($currency)) {
+            if ($tax->amount->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()) {
                 throw new InvalidArgumentException('Agency components must share a single currency.');
             }
 

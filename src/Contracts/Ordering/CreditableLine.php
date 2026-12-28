@@ -55,7 +55,7 @@ final readonly class CreditableLine
     ) {
         $currency = $chargedNet->getCurrency();
 
-        if (!$creditedNet->getCurrency()->is($currency)) {
+        if ($creditedNet->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()) {
             throw new InvalidArgumentException('A creditable line\'s charged and credited nets must share a currency.');
         }
 
@@ -74,7 +74,7 @@ final readonly class CreditableLine
         $seen = [];
 
         foreach ($taxes as $tax) {
-            if (!$tax->charged->getCurrency()->is($currency)) {
+            if ($tax->charged->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()) {
                 throw new InvalidArgumentException('A creditable tax bucket must share the line currency.');
             }
 
@@ -105,7 +105,7 @@ final readonly class CreditableLine
      */
     public function permits(Money $net): bool
     {
-        if (!$net->getCurrency()->is($this->chargedNet->getCurrency())) {
+        if ($net->getCurrency()->getCurrencyCode() !== $this->chargedNet->getCurrency()->getCurrencyCode()) {
             return false;
         }
 
@@ -166,11 +166,17 @@ final readonly class CreditableLine
             return Money::zero($this->chargedNet->getCurrency());
         }
 
-        return $tax
+        $exact = $tax
             ->charged
             ->toRational()
             ->multipliedBy($net->getAmount())
-            ->dividedBy($this->chargedNet->getAmount())
-            ->to($tax->charged->getContext(), RoundingMode::HALF_UP);
+            ->dividedBy($this->chargedNet->getAmount());
+
+        return Money::of(
+            $exact->getAmount(),
+            $tax->charged->getCurrency(),
+            $tax->charged->getContext(),
+            RoundingMode::HalfUp,
+        );
     }
 }

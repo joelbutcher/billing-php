@@ -54,7 +54,7 @@ final readonly class TaxLine
             $other->code === $this->code
             && $other->label === $this->label
             && $other->treatment === $this->treatment
-            && $other->amount->getCurrency()->is($this->amount->getCurrency())
+            && $other->amount->getCurrency()->getCurrencyCode() === $this->amount->getCurrency()->getCurrencyCode()
             && $other->amount->isEqualTo($this->amount)
         );
     }

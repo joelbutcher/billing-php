@@ -87,7 +87,7 @@ final class OrderEventsSerializationTest extends TestCase
         $restored = OrderDrafted::fromPayload($event->toPayload());
         self::assertTrue($restored->customerId->equals(CustomerId::fromString('cust-1')));
         self::assertSame(OrderOrigin::Checkout, $restored->origin);
-        self::assertTrue($restored->currency->is('GBP'));
+        self::assertSame('GBP', $restored->currency->getCurrencyCode());
     }
 
     #[Test]

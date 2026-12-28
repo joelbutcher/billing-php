@@ -27,7 +27,7 @@ final class PaymentAmountPolicy
 
     public static function assertSameCurrency(Money $money, Money $paymentAmount): void
     {
-        if (!$money->getCurrency()->is($paymentAmount->getCurrency())) {
+        if ($money->getCurrency()->getCurrencyCode() !== $paymentAmount->getCurrency()->getCurrencyCode()) {
             throw new DomainException(
                 "The amount currency must match the payment currency {$paymentAmount
                     ->getCurrency()

@@ -62,7 +62,7 @@ final readonly class AgencyReversalSplit
             $commission,
             ...Vec\map($taxes, static fn(TaxTotal $tax): Money => $tax->amount),
         ] as $amount) {
-            if (!$amount->getCurrency()->is($currency)) {
+            if ($amount->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()) {
                 throw new InvalidArgumentException('A reversal split must be in a single currency.');
             }
 

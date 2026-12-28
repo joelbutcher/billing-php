@@ -449,7 +449,10 @@ final class OrderSettlementProcess implements ProcessManager
         // that cannot be compared with the obligation; none of those is evidence the customer
         // has nothing to spend. Fail-closed is the same rule the fact channel applies
         // everywhere else, and here it means the draw is put again rather than skipped.
-        if ($available === null || !$available->available->getCurrency()->is($ceiling->getCurrency())) {
+        if (
+            $available === null
+            || $available->available->getCurrency()->getCurrencyCode() !== $ceiling->getCurrency()->getCurrencyCode()
+        ) {
             return false;
         }
 

@@ -609,7 +609,7 @@ final class LedgerContext implements Context
                 if (
                     $line->side !== JournalSide::Debit
                     || $line->account->code !== ($row['account'] ?? '')
-                    || !$line->amount->getCurrency()->is($expected->getCurrency())
+                    || $line->amount->getCurrency()->getCurrencyCode() !== $expected->getCurrency()->getCurrencyCode()
                     || !$line->amount->isEqualTo($expected)
                 ) {
                     continue;

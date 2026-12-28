@@ -101,7 +101,7 @@ function allocateDiscount(Money $discount, array $grosses): array
         $exact = BigRational::of($pennies)
             ->multipliedBy($gross->getMinorAmount())
             ->dividedBy($total->getMinorAmount());
-        $shares[$i] = $exact->toScale(0, RoundingMode::DOWN)->toInt();
+        $shares[$i] = $exact->toScale(0, RoundingMode::Down)->toInt();
         $remainders[$i] = $exact->minus($shares[$i]);
     }
 

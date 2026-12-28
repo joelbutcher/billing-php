@@ -79,7 +79,7 @@ final class OrderingCommandsTest extends TestCase
         self::assertTrue($command->orderId->equals(OrderId::fromString('order-1')));
         self::assertTrue($command->customerId->equals(CustomerId::fromString('cust-1')));
         self::assertSame(OrderOrigin::Checkout, $command->origin);
-        self::assertTrue($command->currency->is('GBP'));
+        self::assertSame('GBP', $command->currency->getCurrencyCode());
     }
 
     #[Test]

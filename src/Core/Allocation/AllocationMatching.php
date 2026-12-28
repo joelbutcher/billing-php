@@ -39,7 +39,7 @@ final class AllocationMatching
             throw new DomainException('An allocated amount must be strictly positive.');
         }
 
-        if (!$offered->getCurrency()->is($remaining->getCurrency())) {
+        if ($offered->getCurrency()->getCurrencyCode() !== $remaining->getCurrency()->getCurrencyCode()) {
             throw new DomainException('The allocated amount currency must match the obligation currency.');
         }
 
@@ -63,7 +63,7 @@ final class AllocationMatching
             throw new DomainException('A reversed amount must be strictly positive.');
         }
 
-        if (!$amount->getCurrency()->is($currentlyAllocated->getCurrency())) {
+        if ($amount->getCurrency()->getCurrencyCode() !== $currentlyAllocated->getCurrency()->getCurrencyCode()) {
             throw new DomainException('The reversed amount currency must match the allocated currency.');
         }
 

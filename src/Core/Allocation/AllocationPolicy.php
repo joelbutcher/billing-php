@@ -66,7 +66,7 @@ final class AllocationPolicy
         }
 
         if (
-            $recorded->getCurrency()->is($offered->getCurrency())
+            $recorded->getCurrency()->getCurrencyCode() === $offered->getCurrency()->getCurrencyCode()
             && $recorded->isEqualTo($offered)
             && $net->isEqualTo($recorded)
         ) {
@@ -91,7 +91,7 @@ final class AllocationPolicy
     {
         $currency = $remaining->getCurrency();
 
-        if (!$amount->getCurrency()->is($currency)) {
+        if ($amount->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()) {
             throw new DomainException("A waiver must be in {$currency}, the currency the order owes.");
         }
 
@@ -158,7 +158,7 @@ final class AllocationPolicy
 
         // Checked before the split, so a foreign-currency offer is refused as a
         // domain rejection rather than surfacing as a Brick mismatch from the caps.
-        if (!$offered->getCurrency()->is($obligationTotal->getCurrency())) {
+        if ($offered->getCurrency()->getCurrencyCode() !== $obligationTotal->getCurrency()->getCurrencyCode()) {
             throw new DomainException('The allocated amount currency must match the obligation currency.');
         }
 

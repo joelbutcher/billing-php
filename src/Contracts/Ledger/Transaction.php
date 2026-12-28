@@ -70,7 +70,7 @@ final readonly class Transaction implements LedgerTransaction
         $codes = [];
 
         foreach ($taxes as $tax) {
-            if (!$tax->amount->getCurrency()->is($money->getCurrency())) {
+            if ($tax->amount->getCurrency()->getCurrencyCode() !== $money->getCurrency()->getCurrencyCode()) {
                 throw new InvalidArgumentException('A transaction\'s tax must be in the transaction\'s currency.');
             }
 

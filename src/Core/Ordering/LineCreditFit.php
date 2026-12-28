@@ -42,7 +42,7 @@ final class LineCreditFit
         $line = $position->credits->line->value;
         $currency = $position->chargedNet->getCurrency();
 
-        if (!$net->getCurrency()->is($currency)) {
+        if ($net->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()) {
             return Some(
                 "Cannot credit {$net->getCurrency()->getCurrencyCode()} against line {$line}, which was charged in "
                 . "{$currency->getCurrencyCode()}.",
@@ -105,7 +105,7 @@ final class LineCreditFit
                 );
             }
 
-            if (!$tax->amount->getCurrency()->is($net->getCurrency())) {
+            if ($tax->amount->getCurrency()->getCurrencyCode() !== $net->getCurrency()->getCurrencyCode()) {
                 return Some("The credited tax currency must match the order currency {$currency}.");
             }
 

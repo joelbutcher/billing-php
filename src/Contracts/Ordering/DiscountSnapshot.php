@@ -40,7 +40,9 @@ final readonly class DiscountSnapshot
             $this->discountReferenceEquals($other->externalDiscountRef)
             && $other->label === $this->label
             && $other->kind === $this->kind
-            && $other->appliedAmount->getCurrency()->is($this->appliedAmount->getCurrency())
+            && $other->appliedAmount->getCurrency()->getCurrencyCode() === $this->appliedAmount
+                ->getCurrency()
+                ->getCurrencyCode()
             && $other->appliedAmount->isEqualTo($this->appliedAmount)
         );
     }

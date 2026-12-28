@@ -146,7 +146,9 @@ final class AgencyReversalPolicy
             );
         }
 
-        if (!$reversal->money->getCurrency()->is($placed->owedOnward->getCurrency())) {
+        if (
+            $reversal->money->getCurrency()->getCurrencyCode() !== $placed->owedOnward->getCurrency()->getCurrencyCode()
+        ) {
             throw new InvalidArgumentException('A reversal must be in the currency of the placement it reverses.');
         }
 

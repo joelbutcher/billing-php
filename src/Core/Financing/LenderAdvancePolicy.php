@@ -98,7 +98,10 @@ final class LenderAdvancePolicy
 
         // Currency first: Brick refuses to compare money in two currencies with an exception of
         // its own, and a reused reference in another currency is just another amount.
-        if (!$earlier['amount']->getCurrency()->is($amount->getCurrency()) || !$earlier['amount']->isEqualTo($amount)) {
+        if (
+            $earlier['amount']->getCurrency()->getCurrencyCode() !== $amount->getCurrency()->getCurrencyCode()
+            || !$earlier['amount']->isEqualTo($amount)
+        ) {
             throw new DomainException("{$ref->id} was already recorded as {$earlier['amount']}.");
         }
 
@@ -119,7 +122,7 @@ final class LenderAdvancePolicy
      */
     public static function isRepeatedEnding(array $recorded, ExternalRef $ref, Money $taken, Money $undone): bool
     {
-        if (!$undone->getCurrency()->is($taken->getCurrency())) {
+        if ($undone->getCurrency()->getCurrencyCode() !== $taken->getCurrency()->getCurrencyCode()) {
             throw new DomainException("Both parts of an early ending must be in the lender's currency.");
         }
 
@@ -213,7 +216,10 @@ final class LenderAdvancePolicy
 
         $currency = $taken->getCurrency();
 
-        if (!$undone->getCurrency()->is($currency) || !$owedAgain->getCurrency()->is($currency)) {
+        if (
+            $undone->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()
+            || $owedAgain->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()
+        ) {
             throw new DomainException("Both parts of an early ending must be in the lender's currency.");
         }
 
@@ -255,7 +261,7 @@ final class LenderAdvancePolicy
             throw new DomainException("A {$noun} must be strictly positive.");
         }
 
-        if (!$amount->getCurrency()->is($advance->getCurrency())) {
+        if ($amount->getCurrency()->getCurrencyCode() !== $advance->getCurrency()->getCurrencyCode()) {
             throw new DomainException("A {$noun} must share the advance currency.");
         }
 

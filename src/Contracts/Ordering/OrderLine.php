@@ -49,18 +49,18 @@ final readonly class OrderLine
 
         $currency = $unitAmount->getCurrency();
 
-        if (!$lineTotal->getCurrency()->is($currency)) {
+        if ($lineTotal->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()) {
             throw new InvalidArgumentException('An order line total must share the unit amount currency.');
         }
 
         foreach ($lineDiscounts as $discount) {
-            if (!$discount->appliedAmount->getCurrency()->is($currency)) {
+            if ($discount->appliedAmount->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()) {
                 throw new InvalidArgumentException('An order line discount must share the line currency.');
             }
         }
 
         foreach ($taxLines as $tax) {
-            if (!$tax->amount->getCurrency()->is($currency)) {
+            if ($tax->amount->getCurrency()->getCurrencyCode() !== $currency->getCurrencyCode()) {
                 throw new InvalidArgumentException('An order line tax must share the line currency.');
             }
         }
@@ -164,7 +164,7 @@ final readonly class OrderLine
             || $this->description !== $other->description
             || $this->quantity !== $other->quantity
             || !$this->productReferenceEquals($other->externalProductRef)
-            || !$this->unitAmount->getCurrency()->is($other->unitAmount->getCurrency())
+            || $this->unitAmount->getCurrency()->getCurrencyCode() !== $other->unitAmount->getCurrency()->getCurrencyCode()
             || !$this->unitAmount->isEqualTo($other->unitAmount)
         ) {
             return false;

@@ -43,7 +43,7 @@ final readonly class SettlementLine
             throw new InvalidArgumentException("A {$type->value} settlement line gross has the wrong sign.");
         }
 
-        if (!$fee->getCurrency()->is($gross->getCurrency())) {
+        if ($fee->getCurrency()->getCurrencyCode() !== $gross->getCurrency()->getCurrencyCode()) {
             throw new InvalidArgumentException('A settlement line fee must share the gross currency.');
         }
     }
@@ -80,7 +80,8 @@ final readonly class SettlementLine
     {
         $gross = $this->gross->abs();
 
-        return $gross->getCurrency()->is($ledgerAmount->getCurrency()) && $gross->isEqualTo($ledgerAmount);
+        return $gross->getCurrency()->getCurrencyCode() === $ledgerAmount->getCurrency()->getCurrencyCode()
+        && $gross->isEqualTo($ledgerAmount);
     }
 
     public function equals(self $other): bool

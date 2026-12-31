@@ -236,7 +236,7 @@ final class LedgerTest extends TestCase
             new AgencyChartOfAccounts(),
         );
 
-        $ledger->recordEntry($source, $entry);
+        $ledger->recordEntry($source, $entry)->expect('the period is open');
         $repository->persist($ledger);
 
         $reconstituted = $repository->retrieve(LedgerId::fromString('ledger-1'));

@@ -297,7 +297,7 @@ final class LedgerContext implements Context
         $entry = $this->requirePolicy()->post($transaction, $this->requireChart());
 
         $ledger = $this->retrieveLedger();
-        $ledger->recordTransaction($transaction, $entry);
+        $ledger->recordTransaction($transaction, $entry)->expect('the period is open');
         $this->requireRepository()->persist($ledger);
     }
 
@@ -321,7 +321,9 @@ final class LedgerContext implements Context
         );
 
         $ledger = $this->retrieveLedger();
-        $ledger->recordTransaction($transaction, $this->requirePolicy()->post($transaction, $this->requireChart()));
+        $ledger
+            ->recordTransaction($transaction, $this->requirePolicy()->post($transaction, $this->requireChart()))
+            ->expect('the period is open');
         $this->requireRepository()->persist($ledger);
     }
 
@@ -427,7 +429,9 @@ final class LedgerContext implements Context
         );
 
         $ledger = $this->retrieveLedger();
-        $ledger->recordTransaction($transaction, $this->requirePolicy()->post($transaction, $this->requireChart()));
+        $ledger
+            ->recordTransaction($transaction, $this->requirePolicy()->post($transaction, $this->requireChart()))
+            ->expect('the period is open');
         $this->requireRepository()->persist($ledger);
     }
 
@@ -512,7 +516,7 @@ final class LedgerContext implements Context
         }
 
         $ledger = $this->retrieveLedger();
-        $ledger->recordTransaction($transaction, $entry);
+        $ledger->recordTransaction($transaction, $entry)->expect('the period is open');
         $this->requireRepository()->persist($ledger);
     }
 
@@ -551,7 +555,7 @@ final class LedgerContext implements Context
         );
 
         $ledger = $this->retrieveLedger();
-        $ledger->recordEntry($entry->source, $entry);
+        $ledger->recordEntry($entry->source, $entry)->expect('the period is open');
         $this->requireRepository()->persist($ledger);
     }
 
@@ -801,7 +805,7 @@ final class LedgerContext implements Context
             ->expect('this placement must post an entry');
 
         $ledger = $this->retrieveLedger();
-        $ledger->recordEntry($source, $entry);
+        $ledger->recordEntry($source, $entry)->expect('the period is open');
         $this->requireRepository()->persist($ledger);
     }
 

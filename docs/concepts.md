@@ -444,7 +444,7 @@ difference, or if there are no lines at all. There is no tolerance and no roundi
 sign.
 
 Entries are never edited. A wrong entry is corrected with a reversing entry
-(`JournalEntry::reversedAs()`), and once a period is closed the ledger refuses anything dated inside
+(`Ledger::reverse()`), and once a period is closed the ledger refuses anything dated inside
 it. These rules belong to [`joelbutcher/ledger`](https://github.com/joelbutcher/ledger-php), the package
 billing's journal is built on. The [ledger guide](guides/ledger.md) covers what billing adds: charts of
 accounts, posting policies, tax and agency.

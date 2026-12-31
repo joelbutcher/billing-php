@@ -398,7 +398,8 @@ use JoelButcher\Ledger\Contracts\TransactionId;
 $transaction = PaymentTransactionFactory::fromCaptured($event, TransactionId::fromString($ids->ulid()), $paymentId);
 $entry = PostingPolicies::default()->post($transaction, new DefaultChartOfAccounts());
 
-$ledger->recordTransaction($transaction, $entry);   // Result<JournalSource, ClosedAccountingPeriod>
+// Result<JournalSource, ClosedAccountingPeriod>: in production, handle the Err
+$ledger->recordTransaction($transaction, $entry)->expect('the period is open');
 ```
 
 Each transaction keeps the provider's reference as its `externalRef`, which is what settlement

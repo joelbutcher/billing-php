@@ -159,7 +159,7 @@ $policies = PostingPolicies::default();
 $chart = new DefaultChartOfAccounts();
 
 foreach ($settlement->recordedTransactions() as $transaction) {
-    $ledger->recordTransaction($transaction, $policies->post($transaction, $chart));
+    $ledger->recordTransaction($transaction, $policies->post($transaction, $chart))->expect('the period is open');
 }
 ```
 

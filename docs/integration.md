@@ -1638,8 +1638,10 @@ The ledger aggregate records what the policies produce, and both methods return
 `Result<JournalSource, ClosedAccountingPeriod>`:
 
 ```php
-$ledger->recordTransaction($transaction, $posting->post($transaction, $accounts));
-$ledger->recordEntry($source, $entry);   // an entry with no originating transaction, e.g. a placement
+$ledger->recordTransaction($transaction, $posting->post($transaction, $accounts))->expect('the period is open');
+
+// An entry with no originating transaction, e.g. a placement. In production, handle Err(ClosedAccountingPeriod).
+$ledger->recordEntry($source, $entry)->expect('the period is open');
 ```
 
 Three things to know before you go live, all covered in [guides/ledger.md](guides/ledger.md):

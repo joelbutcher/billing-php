@@ -350,7 +350,7 @@ $settlement = LenderSettlementTransactionFactory::forSettlement(
     $receivedAt,
 );
 
-$ledger->recordTransaction($settlement, $policies->post($settlement, $chart));
+$ledger->recordTransaction($settlement, $policies->post($settlement, $chart))->expect('the period is open');
 ```
 
 It posts `Dr bank:{bank} / Cr lender_clearing:{lender}`, the bank chosen by your `PayoutBankRouting`.
@@ -437,7 +437,7 @@ $statements->persist($statement);   // your LenderStatementRepository; a redeliv
 // 5. Book the net, if the statement had one. Better still, from a billing.lender_statement.net_recorded
 //    subscriber, so a crash between persist and this line cannot leave the net unposted.
 $statement->recordedTransaction()->inspect(
-    fn($net) => $ledger->recordTransaction($net, $policies->post($net, $chart)),
+    fn($net) => $ledger->recordTransaction($net, $policies->post($net, $chart))->expect('the period is open'),
 );
 ```
 

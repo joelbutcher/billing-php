@@ -47,7 +47,7 @@ interface AgencyPlacementAggregateRoot extends AggregateRoot
      *     ok: fn(AgencyReversalOutcome $outcome) => $outcome->isRedelivery() ? null : $ledger->recordTransaction(
      *         $creditNote,
      *         $policy->postReversal($creditNote, $outcome->split, $chart),
-     *     ),
+     *     )->unwrap(),
      * );
      * ```
      *

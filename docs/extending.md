@@ -599,7 +599,8 @@ $incentive = new Transaction(
     $statedAt,
 );
 
-$ledger->recordTransaction($incentive, PostingPolicies::default()->post($incentive, $chart));
+$ledger->recordTransaction($incentive, PostingPolicies::default()->post($incentive, $chart))
+    ->expect('the period is open');
 ```
 
 The rules:

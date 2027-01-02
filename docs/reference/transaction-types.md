@@ -46,7 +46,8 @@ $entry = PostingPolicies::default()->post($writeOff, new DefaultChartOfAccounts(
 // Dr bad_debt 90.00 / Cr accounts_receivable 90.00
 
 // $ledger is a Ledger, retrieved from your LedgerRepository.
-$ledger->recordTransaction($writeOff, $entry); // Result<JournalSource, ClosedAccountingPeriod>
+// Returns Result<JournalSource, ClosedAccountingPeriod>.
+$ledger->recordTransaction($writeOff, $entry)->expect('the period is open');
 ```
 
 A transaction amount is always strictly positive. Which way the money moves comes from the type,

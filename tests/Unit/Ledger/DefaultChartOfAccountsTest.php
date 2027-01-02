@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Tests\Unit\Ledger;
 
-use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
 use JoelButcher\Billing\Contracts\Shared\Provider;
 use JoelButcher\Billing\Core\Ledger\DefaultChartOfAccounts;
@@ -12,6 +11,7 @@ use JoelButcher\Ledger\Contracts\AccountType;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psl\Exception\InvariantViolationException;
 
 #[CoversClass(DefaultChartOfAccounts::class)]
 final class DefaultChartOfAccountsTest extends TestCase
@@ -101,7 +101,7 @@ final class DefaultChartOfAccountsTest extends TestCase
     #[Test]
     public function itRejectsAnEmptyBankReferenceRatherThanProduceAMalformedCode(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
 
         // Deliberately violates the non-empty-string contract to prove the runtime guard.
         $this->chart->bank(''); // @phpstan-ignore argument.type
@@ -110,7 +110,7 @@ final class DefaultChartOfAccountsTest extends TestCase
     #[Test]
     public function itRejectsAnEmptyResidencyRatherThanProduceAMalformedCode(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
 
         $this->chart->customerBalance(''); // @phpstan-ignore argument.type
     }
@@ -118,7 +118,7 @@ final class DefaultChartOfAccountsTest extends TestCase
     #[Test]
     public function itRejectsAnEmptyRevenueCategoryRatherThanProduceAMalformedCode(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
 
         $this->chart->revenueForCategory(''); // @phpstan-ignore argument.type
     }
@@ -181,7 +181,7 @@ final class DefaultChartOfAccountsTest extends TestCase
     #[Test]
     public function itRejectsAnEmptyTaxCodeRatherThanProduceAMalformedCode(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
 
         $this->chart->taxLiability(''); // @phpstan-ignore argument.type
     }

@@ -290,8 +290,11 @@ right response is to stop and fix the code:
 - `DomainException` from an aggregate command that is not allowed in the current state (adding a line
   to a placed order, marking an order paid with the wrong amount, reversing more than was allocated).
 - `UnbalancedJournalEntry` when journal lines do not balance.
-- `InvalidArgumentException` from a value object's constructor (an empty identifier, a negative
-  discount, an order line whose total does not add up).
+- `InvalidArgumentException` from a value object's constructor (a negative discount, an order line whose
+  total does not add up).
+- `Psl\Exception\InvariantViolationException` from the ledger package, for an empty identifier, an empty
+  part of an account code, or an entry that does not match its transaction. It is a `RuntimeException`, but
+  never one to retry.
 - `LogicException` when a required message header is missing (`EventId::of()`,
   `ProcessInput::recordedAt()`) or two tenants are claimed for one message (`TenantMessageDecorator`).
 - `UnsupportedTransactionType` and a `GatewayRegistry` miss when you ask
@@ -444,7 +447,7 @@ difference, or if there are no lines at all. There is no tolerance and no roundi
 sign.
 
 Entries are never edited. A wrong entry is corrected with a reversing entry
-(`JournalEntry::reversedAs()`), and once a period is closed the ledger refuses anything dated inside
+(`Ledger::reverse()`), and once a period is closed the ledger refuses anything dated inside
 it. These rules belong to [`joelbutcher/ledger`](https://github.com/joelbutcher/ledger-php), the package
 billing's journal is built on. The [ledger guide](guides/ledger.md) covers what billing adds: charts of
 accounts, posting policies, tax and agency.

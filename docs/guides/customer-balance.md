@@ -515,7 +515,7 @@ $transactions = ChargebackRecoveryTransactionFactory::forRecovery(
 );
 
 foreach ($transactions as $transaction) {
-    $ledger->recordTransaction($transaction, $policy->post($transaction, $chart));
+    $ledger->recordTransaction($transaction, $policy->post($transaction, $chart))->expect('the period is open');
 }
 ```
 

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace JoelButcher\Billing\Tests\Contract\Ledger;
 
-use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdditionalCharge;
 use JoelButcher\Billing\Contracts\Ledger\TransactionTypes\AdvanceClawback;
@@ -47,6 +46,7 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psl\Exception\InvariantViolationException;
 
 /**
  * The guarantee that stored transaction facts stay readable.
@@ -135,7 +135,7 @@ final class TransactionTypeWireNamesTest extends TestCase
     #[Test]
     public function twoTypesClaimingOneWireNameFailFast(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage('"fee" is claimed by both');
 
         TransactionTypeNames::of(new Fee(), new RegistryOnlyType('fee'));
@@ -144,7 +144,7 @@ final class TransactionTypeWireNamesTest extends TestCase
     #[Test]
     public function oneTypeRegisteredTwiceFailsFast(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage(
             'Transaction type ' . Fee::class . ' is listed more than once in the registration by joelbutcher/billing.',
         );

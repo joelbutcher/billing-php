@@ -108,8 +108,11 @@ The only expected refusal is an entry dated inside a closed period (see
 [accounting periods](#accounting-periods)); everything else that can go wrong is a wiring mistake and
 throws.
 
-Each `JournalSource` can be recorded **once**. A second entry for the same source throws a
-`LogicException`, because it would double-post. Your handlers must therefore be idempotent per source:
+Each `JournalSource` can be recorded **once**. A second entry for the same source throws, because it would
+double-post. `SourceAlreadyPosted` means the same posting is already in the stored books, so a redelivered
+message can be acknowledged. `SourcePostedDifferently` means the source posted different money, and
+`LedgerNotReloaded` that this same object recorded it and may not have been saved: load the ledger again.
+Neither of those may be acknowledged. Your handlers must therefore be idempotent per source:
 check your own record of what has been posted, or treat the ledger write as the step your outbox
 deduplicates. A stable source reference, such as `billing.order.placed:{orderId}` for an event or the
 `TransactionId` for a transaction, makes that easy.
@@ -315,7 +318,7 @@ $source = JournalSource::fromEvent('revenue.recognised:order-1:2026-02');
 $ledger->recordEntry($source, JournalEntry::of($source, $monthEnd, new Vector([
     JournalLine::debit($chart->deferredRevenue(), Money::of('7.50', 'GBP')),
     JournalLine::credit($chart->revenue(), Money::of('7.50', 'GBP')),
-])));
+])))->expect('the period is open');
 ```
 
 Tax is never deferred. It is owed from the moment of supply, so both placement policies credit the tax
@@ -426,7 +429,7 @@ $transaction = CreditNoteTransactionFactory::forNettedCredit(
     $occurredAt,
 );
 
-$ledger->recordTransaction($transaction, $policies->post($transaction, $chart));
+$ledger->recordTransaction($transaction, $policies->post($transaction, $chart))->expect('the period is open');
 $balance->credit($netted->credit->amountDue, CreditOrigin::of(CreditSource::CreditNote));
 ```
 
@@ -470,7 +473,7 @@ $settlement = LenderSettlementTransactionFactory::forSettlement(
     $receivedAt,
 );
 
-$ledger->recordTransaction($settlement, $policies->post($settlement, $chart));
+$ledger->recordTransaction($settlement, $policies->post($settlement, $chart))->expect('the period is open');
 ```
 
 Record one settlement per bank receipt. A lender usually pays many advances in one transfer, less what
@@ -509,7 +512,7 @@ $writeOff = new Transaction(
     $writtenOffAt,
 );
 
-$ledger->recordTransaction($writeOff, $policies->post($writeOff, $chart));
+$ledger->recordTransaction($writeOff, $policies->post($writeOff, $chart))->expect('the period is open');
 ```
 
 A write-off is a failure to collect. When the business instead chooses not to collect what an order owes,
@@ -533,7 +536,7 @@ $ledger->recordEntry($source, $lateEntry)->match(
     err: fn (ClosedAccountingPeriod $refusal) => $this->parkForReview($refusal->message()),
     ok: fn () => null,
 );
-// "The ledger is closed through 2026-02-01T00:00Z and cannot accept an entry dated 2026-01-15T00:00Z."
+// "The ledger is closed through 2026-02-01T00:00:00Z and cannot accept an entry dated 2026-01-15T00:00:00Z."
 ```
 
 - A late fact is an expected outcome, so it comes back as `Err(ClosedAccountingPeriod)` and nothing is
@@ -545,17 +548,18 @@ See the [ledger's guide § Accounting periods](https://github.com/joelbutcher/le
 
 ## Correcting a mistake
 
-Entries are never amended. Post the mirror image instead:
+Entries are never amended. Reverse the whole entry instead:
 
 ```php
-$reversal = $wrongEntry->reversedAs(JournalSource::fromEvent('billing.order.placed:order-9:reversed'), $now);
+$source = JournalSource::fromEvent('billing.order.placed:order-9:reversed');
 
-$ledger->recordEntry($reversal->source, $reversal);
+$ledger->reverse($wrongEntry, $source, $now)->expect('the period is open');
 ```
 
-`reversedAs()` swaps every line's side and gives the reversal its own source (passing the original
-source throws). The reversal is dated like any other entry, so a closed period refuses it too. It also
-names the entry it reverses, and a reversal posted from billing v0.2.0 stores that name under a
+`reverse()` posts the entry with every line's side swapped, under a source of its own (passing the original
+source throws). It refuses an entry this ledger has not posted, and one that is already reversed, so the
+same mistake can't be undone twice. The reversal is dated like any other entry, so a closed period refuses
+it too: date it in an open one. It also names the entry it reverses, and a reversal posted from billing v0.2.0 stores that name under a
 `reverses` key; reversals stored earlier read back without it. See the
 [ledger's guide § Correcting a mistake](https://github.com/joelbutcher/ledger-php/blob/main/docs/guide.md#correcting-a-mistake).
 
@@ -584,7 +588,7 @@ $entry = new AgencyPostingPolicy()->postPlacement($source, $placedAt, new Agency
     taxes: [new TaxTotal('TAX', Money::of('20.00', 'GBP'))],
 ), $chart);
 
-$ledger->recordEntry($source, $entry);
+$ledger->recordEntry($source, $entry)->expect('the period is open');
 ```
 
 | Line | Amount |
@@ -788,7 +792,8 @@ and book them exactly as before:
 ```php
 $components = $components->settledUnder($terms, $placedAt);
 
-$ledger->recordEntry($source, new AgencyPostingPolicy()->postPlacement($source, $placedAt, $components, $chart));
+$ledger->recordEntry($source, new AgencyPostingPolicy()->postPlacement($source, $placedAt, $components, $chart))
+    ->expect('the period is open');
 $placements->persist(AgencyPlacement::book($placementId, $components, $placedAt));
 ```
 
@@ -1028,20 +1033,28 @@ always stored. `BillingClassNames::inflector()` already includes them.
 
 ## What it refuses
 
+`InvariantViolationException` is `Psl\Exception\InvariantViolationException`, the ledger's way of saying
+your code passed something it should not. It is a `RuntimeException`, so if you retry on those, leave this
+one out: the same call fails the same way every time.
+
 | Case | Outcome |
 |---|---|
 | An entry dated before a closed period's end | `Err(ClosedAccountingPeriod)`, nothing recorded |
 | Lines that do not balance per currency, or no lines | `UnbalancedJournalEntry` from `JournalEntry::of()` |
-| A zero or negative journal line, or a zero or negative transaction | `InvalidArgumentException` |
+| A zero or negative transaction | `InvalidArgumentException` from `Transaction` |
+| A zero or negative journal line | `InvariantViolationException` from `JournalLine` |
 | Taxes on a type that does not reverse a supply, or tax larger than the amount | `InvalidArgumentException` from `Transaction` |
-| A second entry for a source already recorded | `SourceAlreadyPosted`, a `LogicException` that carries the source |
-| A transaction whose entry does not match it (other source, time, currency or amount) | `LogicException` |
-| A transaction-backed source passed to `recordEntry()` | `LogicException`: use `recordTransaction()` |
-| An account code seen again with a different `AccountType` | `LogicException` |
+| A second entry for a source already in the stored books | `SourceAlreadyPosted`, a `LogicException` that carries the source |
+| An entry whose source already posted different money | `SourcePostedDifferently`, a `LogicException` |
+| A source recorded twice on one ledger object, without loading it again | `LedgerNotReloaded`, a `LogicException` |
+| `reverse()` of an entry that is not posted, already reversed, or partly corrected | `EntryNotPosted`, `EntryAlreadyReversed` or `EntryPartlyCorrected`, each a `LogicException` |
+| A transaction whose entry does not match it (other source, time, currency or amount) | `InvariantViolationException` |
+| A transaction-backed source passed to `recordEntry()` | `InvariantViolationException`: use `recordTransaction()` |
+| An account code seen again with a different `AccountType` | `InvariantViolationException` |
 | A transaction type that is not registered, or one of the four retired types (see [transaction types](../reference/transaction-types.md#retired-wire-names)) | `JoelButcher\Ledger\Contracts\UnsupportedTransactionType` |
 | A `PrincipalRemittance` or `PrincipalTaxRemittance` on a chart with no principal account | `UnsupportedTransactionType`, billing's subclass of the ledger's |
-| Text that is not valid UTF-8 | `InvalidArgumentException` from the ledger |
-| An entry with an amount that would not read back at its currency's standard scale | `LogicException` from the ledger |
+| Text that is not valid UTF-8 | `InvariantViolationException` from the ledger |
+| An entry with an amount that would not read back at its currency's standard scale | `InvariantViolationException` from the ledger |
 | A principal-terms change that is out of order, or leaves a code settled as it already is | `DomainException` |
 | A payout or remittance in a currency your `BankPerCurrency` does not route | `UnroutablePayout` |
-| A period close that does not move forward | `LogicException` |
+| A period close that does not move forward | `InvariantViolationException` |

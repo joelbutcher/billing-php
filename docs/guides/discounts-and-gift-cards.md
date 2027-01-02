@@ -322,7 +322,7 @@ $source = JournalSource::fromEvent('gift_card.expired:card-1');
 $ledger->recordEntry($source, JournalEntry::of($source, $expiredAt, new Vector([
     JournalLine::debit($chart->customerBalance('internal'), Money::of('1.50', 'GBP')),
     JournalLine::credit($chart->revenueForCategory('breakage'), Money::of('1.50', 'GBP')),
-])));
+])))->expect('the period is open');
 ```
 
 Name the source after something that happens once, such as the card's expiry, so a redelivered

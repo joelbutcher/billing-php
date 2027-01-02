@@ -599,7 +599,8 @@ $incentive = new Transaction(
     $statedAt,
 );
 
-$ledger->recordTransaction($incentive, PostingPolicies::default()->post($incentive, $chart));
+$ledger->recordTransaction($incentive, PostingPolicies::default()->post($incentive, $chart))
+    ->expect('the period is open');
 ```
 
 The rules:
@@ -607,13 +608,13 @@ The rules:
 - **The prefix is yours.** The core never ships a name that starts with `x_`
   (`TransactionTypeNames::RESERVED_PREFIX`), so no name you choose can collide with one it ships now or
   adds later. A name without the prefix, or one that is not lower_snake_case after it, is refused with
-  `InvalidArgumentException`.
+  `Psl\Exception\InvariantViolationException`.
 - **The name is permanent.** It is written into every `billing.ledger.transaction_recorded` event of that type. Never
   rename it, and keep registering the type for as long as any stored fact carries it, or that stream
   will not replay.
 - **`register()` only adds.** Calling it again with types already registered changes nothing, so a boot
   that runs twice in one process is harmless. A name already held by another class, or a class already
-  registered under another name, is refused with `InvalidArgumentException`.
+  registered under another name, is refused with `InvariantViolationException`.
 - **To carry tax, implement `ReversesSupply` or `RecordsSupply`** instead of `TransactionType`.
   `ReversesSupply` is for a type that undoes part of a taxable sale: the default posting relieves exactly
   the tax you put on the transaction. `RecordsSupply` is for one that adds to a sale: the default posting

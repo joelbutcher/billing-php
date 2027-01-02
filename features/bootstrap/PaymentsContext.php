@@ -606,7 +606,7 @@ final class PaymentsContext implements Context
         $ledgerId = LedgerId::fromString('ledger-pay');
         $ledger = Ledger::open($ledgerId);
         $entry = new DefaultPostingPolicy()->post($transaction, new DefaultChartOfAccounts());
-        $ledger->recordTransaction($transaction, $entry);
+        $ledger->recordTransaction($transaction, $entry)->expect('the period is open');
         $repository->persist($ledger);
 
         $posted = null;

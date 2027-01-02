@@ -104,10 +104,12 @@ final class RefundLedgerPostingTest extends TestCase
 
         $ledgerId = LedgerId::fromString($ledger);
         $stream = Ledger::open($ledgerId);
-        $stream->recordTransaction($transaction, new DefaultPostingPolicy()->post(
-            $transaction,
-            new DefaultChartOfAccounts(),
-        ));
+        $stream
+            ->recordTransaction($transaction, new DefaultPostingPolicy()->post(
+                $transaction,
+                new DefaultChartOfAccounts(),
+            ))
+            ->expect('the period is open');
 
         $events = $this->persistedLedgerEvents($stream, $ledgerId);
         $facts = Vec\filter($events, static fn(object $e): bool => $e instanceof TransactionRecorded);
@@ -250,7 +252,7 @@ final class RefundLedgerPostingTest extends TestCase
         $entry = new DefaultPostingPolicy()->post($transaction, new DefaultChartOfAccounts());
         $ledgerId = LedgerId::fromString($ledger);
         $stream = Ledger::open($ledgerId);
-        $stream->recordTransaction($transaction, $entry);
+        $stream->recordTransaction($transaction, $entry)->expect('the period is open');
 
         $postings = Vec\filter(
             $this->persistedLedgerEvents($stream, $ledgerId),

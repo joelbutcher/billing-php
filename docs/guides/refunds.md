@@ -239,7 +239,7 @@ use JoelButcher\Billing\Core\Ledger\PostingPolicies;
 
 $refund->producedTransaction()->inspect(function (Transaction $transaction) use ($ledger): void {
     $entry = PostingPolicies::default()->post($transaction, new DefaultChartOfAccounts());
-    $ledger->recordTransaction($transaction, $entry);
+    $ledger->recordTransaction($transaction, $entry)->expect('the period is open');
 });
 ```
 

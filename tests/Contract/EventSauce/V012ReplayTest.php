@@ -119,7 +119,7 @@ final class V012ReplayTest extends TestCase
         self::assertInstanceOf(AdditionalCharge::class, $recorded->transaction->type);
 
         try {
-            $ledger->recordTransaction($recorded->transaction, $posted->entry);
+            $ledger->recordTransaction($recorded->transaction, $posted->entry)->expect('the period is open');
             self::fail('A fact recorded in v0.1.2 should be refused when it is delivered again.');
         } catch (SourceAlreadyPosted $refusal) {
             self::assertTrue($refusal->source->equals(JournalSource::fromTransaction($recorded->transaction->id)));

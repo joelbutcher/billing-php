@@ -91,7 +91,7 @@ PHP API. Move to the next one by changing the constraint, after reading its upgr
 | Requirement | Version |
 |---|---|
 | PHP | `~8.4.0 \|\| ~8.5.0` |
-| `joelbutcher/ledger` | `^0.10` |
+| `joelbutcher/ledger` | `^0.11` |
 | `brick/money` | `^0.11.2 \|\| ^0.15.1` |
 | `brick/math` | `^0.14.4 \|\| ^1.0` |
 | `brick/date-time` | `^0.8` |

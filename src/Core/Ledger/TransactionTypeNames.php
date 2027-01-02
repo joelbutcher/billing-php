@@ -11,6 +11,7 @@ use JoelButcher\Billing\Contracts\Ledger\TransactionType;
 use JoelButcher\Billing\Contracts\Ledger\UnsupportedTransactionType;
 use JoelButcher\Ledger\Contracts\UnsupportedTransactionType as LedgerUnsupportedTransactionType;
 use JoelButcher\Ledger\Core\TransactionTypeRegistry;
+use Psl\Exception\InvariantViolationException;
 
 /**
  * Billing's view of the ledger's {@see TransactionTypeRegistry}: which
@@ -74,8 +75,9 @@ final class TransactionTypeNames
      * A registry holding exactly these types, under billing's rules, with billing's
      * retired names. It never touches {@see default()}.
      *
-     * @throws InvalidArgumentException on a malformed, reserved or retired name, a duplicated class or name, or
-     *     a type that both records and reverses a supply (programmer error)
+     * @throws InvariantViolationException on a malformed, reserved or retired name, or a duplicated class or name
+     *     (programmer error)
+     * @throws InvalidArgumentException when a type both records and reverses a supply (programmer error)
      */
     public static function of(TransactionType ...$types): self
     {
@@ -118,7 +120,8 @@ final class TransactionTypeNames
      * It only ever adds. A type already registered under the same name is left as
      * it is, so a boot that runs twice in one process is harmless.
      *
-     * @throws InvalidArgumentException when a type cannot be added (see {@see extend()}) (programmer error)
+     * @throws InvariantViolationException|InvalidArgumentException when a type cannot be added (see
+     *     {@see extend()}) (programmer error)
      */
     public static function register(TransactionType ...$types): void
     {
@@ -132,9 +135,9 @@ final class TransactionTypeNames
      * A registry holding this one's types plus these. Each added wire name must
      * start with {@see RESERVED_PREFIX}.
      *
-     * @throws InvalidArgumentException on a malformed name, a name without the prefix, a retired name, a name
-     *     registered to another type, a type already registered under another name, or a type that both records
-     *     and reverses a supply (programmer error)
+     * @throws InvariantViolationException on a malformed name, a name without the prefix, a retired name, a name
+     *     registered to another type, or a type already registered under another name (programmer error)
+     * @throws InvalidArgumentException when a type both records and reverses a supply (programmer error)
      */
     public function extend(TransactionType ...$types): self
     {

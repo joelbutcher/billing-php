@@ -35,11 +35,11 @@ use JoelButcher\Ledger\Core\Events\AccountOpened;
 use JoelButcher\Ledger\Core\Events\JournalEntryPosted;
 use JoelButcher\Ledger\Core\Events\TransactionRecorded;
 use JoelButcher\Ledger\Infra\Ledger;
-use LogicException;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psl\Collection\Vector;
+use Psl\Exception\InvariantViolationException;
 
 #[CoversNothing]
 final class LedgerTest extends TestCase
@@ -182,7 +182,7 @@ final class LedgerTest extends TestCase
 
         self::scenario()
             ->when(static fn(Ledger $ledger) => $ledger->recordTransaction($transaction, $flat))
-            ->thenFailsWith(LogicException::class, 'total does not match the transaction amount');
+            ->thenFailsWith(InvariantViolationException::class, 'total does not match the transaction amount');
     }
 
     #[Test]

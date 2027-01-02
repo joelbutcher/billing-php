@@ -44,6 +44,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psl\Exception\InvariantViolationException;
 use Psl\Vec;
 
 #[CoversClass(TransactionTypeNames::class)]
@@ -102,7 +103,7 @@ final class TransactionTypeNamesTest extends TestCase
     {
         $type = self::typeNamed('adjustment');
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage(
             'Transaction type wire name "adjustment" for '
             . $type::class
@@ -184,7 +185,7 @@ final class TransactionTypeNamesTest extends TestCase
         /** @var non-empty-string $name */
         $type = self::typeNamed($name);
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage(
             "Transaction type wire name \"{$name}\" for " . $type::class . ' must start with "x_"',
         );
@@ -211,7 +212,7 @@ final class TransactionTypeNamesTest extends TestCase
         /** @var non-empty-string $name */
         $type = self::typeNamed($name);
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage(
             "Transaction type wire name \"{$name}\" for " . $type::class . ' must be a lower_snake_case name.',
         );
@@ -222,7 +223,7 @@ final class TransactionTypeNamesTest extends TestCase
     #[Test]
     public function aTypeYouAddCannotTakeANameRegisteredToAnotherType(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage('Transaction type wire name "x_incentive" is claimed by both ');
 
         TransactionTypeNames::register(self::typeNamed('x_incentive'));
@@ -232,7 +233,7 @@ final class TransactionTypeNamesTest extends TestCase
     #[Test]
     public function aTypeYouAddCannotBeRegisteredUnderASecondName(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage(' is registered more than once, under "x_incentive" and "x_bonus".');
 
         TransactionTypeNames::register(self::typeNamed('x_incentive'));
@@ -343,7 +344,7 @@ final class TransactionTypeNamesTest extends TestCase
         try {
             TransactionTypeNames::register(self::otherTypeNamed('x_bonus'), self::otherTypeNamed('incentive_paid'));
             self::fail('The registration should have been refused.');
-        } catch (InvalidArgumentException $refusal) {
+        } catch (InvariantViolationException $refusal) {
             self::assertStringContainsString('"incentive_paid"', $refusal->getMessage());
         }
 
@@ -484,7 +485,7 @@ final class TransactionTypeNamesTest extends TestCase
     #[DataProvider('malformedNames')]
     public function aNameThatIsNotLowerSnakeCaseIsRefused(string $name): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage("Transaction type wire name \"{$name}\" for ");
         $this->expectExceptionMessage(' must be a lower_snake_case name.');
 
@@ -495,7 +496,7 @@ final class TransactionTypeNamesTest extends TestCase
     #[Test]
     public function oneTypeClassRegisteredTwiceIsRefusedEvenUnderDifferentNames(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage(' is registered more than once, under "alpha" and "beta".');
 
         TransactionTypeNames::of(self::typeNamed('alpha'), self::typeNamed('beta'));
@@ -507,7 +508,7 @@ final class TransactionTypeNamesTest extends TestCase
         $first = self::typeNamed('alpha');
         $second = self::otherTypeNamed('alpha');
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage(
             'Transaction type wire name "alpha" is claimed by both '
             . $first::class

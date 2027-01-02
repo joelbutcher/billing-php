@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Tests\Unit\CustomerBalance;
 
 use EventSauce\EventSourcing\AggregateRootId;
-use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\CustomerBalance\CustomerBalanceId;
 use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psl\Exception\InvariantViolationException;
 
 #[CoversClass(CustomerBalanceId::class)]
 final class CustomerBalanceIdentityTest extends TestCase
@@ -35,7 +35,7 @@ final class CustomerBalanceIdentityTest extends TestCase
     #[Test]
     public function anEmptyCustomerBalanceIdIsRejected(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
 
         CustomerBalanceId::fromString('');
     }

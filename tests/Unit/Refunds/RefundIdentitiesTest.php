@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace JoelButcher\Billing\Tests\Unit\Refunds;
 
 use EventSauce\EventSourcing\AggregateRootId;
-use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Refunds\RefundDestination;
 use JoelButcher\Billing\Contracts\Refunds\RefundId;
 use JoelButcher\Billing\Contracts\Refunds\RefundState;
@@ -13,6 +12,7 @@ use JoelButcher\Ledger\Contracts\Shared\AggregateRootIdentifier;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psl\Exception\InvariantViolationException;
 
 #[CoversClass(RefundId::class)]
 #[CoversClass(RefundState::class)]
@@ -39,7 +39,7 @@ final class RefundIdentitiesTest extends TestCase
     #[Test]
     public function anEmptyRefundIdIsRejected(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
 
         RefundId::fromString('');
     }

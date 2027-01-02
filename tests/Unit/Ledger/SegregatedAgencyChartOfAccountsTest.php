@@ -7,7 +7,6 @@ namespace JoelButcher\Billing\Tests\Unit\Ledger;
 use Brick\DateTime\Instant;
 use Brick\Money\Money;
 use Closure;
-use InvalidArgumentException;
 use JoelButcher\Billing\Contracts\Ledger\AgencyChart;
 use JoelButcher\Billing\Contracts\Ledger\ChartOfAccounts;
 use JoelButcher\Billing\Contracts\Ledger\HoldingBasis;
@@ -28,6 +27,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psl\Exception\InvariantViolationException;
 
 #[CoversClass(SegregatedAgencyChartOfAccounts::class)]
 final class SegregatedAgencyChartOfAccountsTest extends TestCase
@@ -90,7 +90,7 @@ final class SegregatedAgencyChartOfAccountsTest extends TestCase
     #[Test]
     public function aBankNeedsAReference(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvariantViolationException::class);
 
         self::chart()->bankOn(HoldingBasis::Customers, ''); // @phpstan-ignore argument.type
     }

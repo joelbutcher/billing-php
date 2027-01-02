@@ -13,7 +13,7 @@
         "php-standard-library/php-standard-library": "^6.0",
         "psr/clock": "^1.0",
         "psr/event-dispatcher": "^1.0",
-        "joelbutcher/ledger": "^0.10"
+        "joelbutcher/ledger": "^0.11"
     },
     "require-dev": {
         "behat/behat": "^3.29",

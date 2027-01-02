@@ -21,11 +21,11 @@ use JoelButcher\Ledger\Contracts\JournalSource;
 use JoelButcher\Ledger\Contracts\Provenance;
 use JoelButcher\Ledger\Contracts\TransactionId;
 use JoelButcher\Ledger\Core\LedgerPostingRules;
-use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psl\Collection\Vector;
+use Psl\Exception\InvariantViolationException;
 
 /**
  * Billing's taxed facts against the ledger's posting rule. The ledger requires a
@@ -101,7 +101,7 @@ final class TaxedTransactionPostingTest extends TestCase
     #[Test]
     public function aTaxedCreditThatStillOwesACodeCannotBePostedAsItsGrossAlone(): void
     {
-        $this->expectException(LogicException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage('The journal entry total does not match the transaction amount.');
 
         // Balanced and for the right gross, but it drops the 2.38 the fact says is
@@ -118,7 +118,7 @@ final class TaxedTransactionPostingTest extends TestCase
     #[Test]
     public function aTaxedCreditCannotPostTheTaxItRelievesAsTaxItOwes(): void
     {
-        $this->expectException(LogicException::class);
+        $this->expectException(InvariantViolationException::class);
         $this->expectExceptionMessage('The journal entry total does not match the transaction amount.');
 
         // Each side moves 90.00 — the gross plus the *relieved* 20.00 — which is what

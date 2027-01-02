@@ -68,6 +68,7 @@ use JoelButcher\Ledger\Contracts\TransactionId;
 use JoelButcher\Ledger\Core\Events\JournalEntryPosted;
 use JoelButcher\Ledger\Core\Events\TransactionRecorded;
 use JoelButcher\Ledger\Infra\Ledger;
+use Psl\Exception\InvariantViolationException;
 use Superscript\Monads\Option\None;
 
 /**
@@ -446,7 +447,7 @@ final class LedgerContext implements Context
 
         try {
             $ledger->closePeriod(new AccountingPeriod($label, self::startOf($date)));
-        } catch (LogicException $refusal) {
+        } catch (InvariantViolationException $refusal) {
             $this->closeRefusal = $refusal->getMessage();
 
             return;

@@ -1033,23 +1033,28 @@ always stored. `BillingClassNames::inflector()` already includes them.
 
 ## What it refuses
 
+`InvariantViolationException` is `Psl\Exception\InvariantViolationException`, the ledger's way of saying
+your code passed something it should not. It is a `RuntimeException`, so if you retry on those, leave this
+one out: the same call fails the same way every time.
+
 | Case | Outcome |
 |---|---|
 | An entry dated before a closed period's end | `Err(ClosedAccountingPeriod)`, nothing recorded |
 | Lines that do not balance per currency, or no lines | `UnbalancedJournalEntry` from `JournalEntry::of()` |
-| A zero or negative journal line, or a zero or negative transaction | `InvalidArgumentException` |
+| A zero or negative transaction | `InvalidArgumentException` from `Transaction` |
+| A zero or negative journal line | `InvariantViolationException` from `JournalLine` |
 | Taxes on a type that does not reverse a supply, or tax larger than the amount | `InvalidArgumentException` from `Transaction` |
 | A second entry for a source already in the stored books | `SourceAlreadyPosted`, a `LogicException` that carries the source |
 | An entry whose source already posted different money | `SourcePostedDifferently`, a `LogicException` |
 | A source recorded twice on one ledger object, without loading it again | `LedgerNotReloaded`, a `LogicException` |
 | `reverse()` of an entry that is not posted, already reversed, or partly corrected | `EntryNotPosted`, `EntryAlreadyReversed` or `EntryPartlyCorrected`, each a `LogicException` |
-| A transaction whose entry does not match it (other source, time, currency or amount) | `LogicException` |
-| A transaction-backed source passed to `recordEntry()` | `LogicException`: use `recordTransaction()` |
-| An account code seen again with a different `AccountType` | `LogicException` |
+| A transaction whose entry does not match it (other source, time, currency or amount) | `InvariantViolationException` |
+| A transaction-backed source passed to `recordEntry()` | `InvariantViolationException`: use `recordTransaction()` |
+| An account code seen again with a different `AccountType` | `InvariantViolationException` |
 | A transaction type that is not registered, or one of the four retired types (see [transaction types](../reference/transaction-types.md#retired-wire-names)) | `JoelButcher\Ledger\Contracts\UnsupportedTransactionType` |
 | A `PrincipalRemittance` or `PrincipalTaxRemittance` on a chart with no principal account | `UnsupportedTransactionType`, billing's subclass of the ledger's |
-| Text that is not valid UTF-8 | `InvalidArgumentException` from the ledger |
-| An entry with an amount that would not read back at its currency's standard scale | `LogicException` from the ledger |
+| Text that is not valid UTF-8 | `InvariantViolationException` from the ledger |
+| An entry with an amount that would not read back at its currency's standard scale | `InvariantViolationException` from the ledger |
 | A principal-terms change that is out of order, or leaves a code settled as it already is | `DomainException` |
 | A payout or remittance in a currency your `BankPerCurrency` does not route | `UnroutablePayout` |
-| A period close that does not move forward | `LogicException` |
+| A period close that does not move forward | `InvariantViolationException` |
